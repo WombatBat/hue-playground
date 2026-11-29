@@ -91,7 +91,9 @@ h2:first-child{margin-top:4px}
 #f1Canvas{width:100%;display:block;background:#0b0c10;border:1px solid var(--line);border-radius:10px;cursor:crosshair;aspect-ratio:16/9}
 .f1reg.on{border-color:var(--accent);color:var(--accent)}
 .f1read{display:grid;grid-template-columns:86px 1fr;gap:4px 8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px}
-.f1read span{color:var(--muted)}.f1pv{grid-column:1/-1;max-width:100%;height:34px;background:#fff;border-radius:4px;justify-self:start}
+.f1read span{color:var(--muted)}
+.f1order{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:3px;font:12px ui-monospace,Consolas,monospace}
+.f1order div{padding:2px 5px;border-radius:5px;background:var(--panel2);border-left:3px solid var(--c,#555)}.f1order div.new{outline:1px solid var(--accent)}.f1pv{grid-column:1/-1;max-width:100%;height:34px;background:#fff;border-radius:4px;justify-self:start}
 .match-wrap{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:14px}
 @media (max-width:900px){.match-wrap{grid-template-columns:1fr}}
 .mrow{display:flex;align-items:center;gap:8px;padding:9px 8px;border-radius:10px;cursor:pointer;border:1px solid transparent}
@@ -317,19 +319,20 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
       <div class="card">
         <div class="row" style="margin-bottom:8px">
           <span class="muted" style="font-size:13px">Mark on the picture:</span>
-          <button class="small f1reg" data-reg="leader">① P1 driver name</button>
-          <button class="small f1reg" data-reg="stripe">② P1 team colour</button>
+          <button class="small f1reg" data-reg="tower">① Driver names (P1 → last)</button>
+          <button class="small f1reg" data-reg="stripes">② Team colour stripes</button>
           <button class="small f1reg" data-reg="status">③ Track status area</button>
           <button class="small f1reg" data-reg="lap">④ Lap counter</button>
+          <label class="row muted" style="font-size:13px">Cars <input type="number" id="f1Cars" min="5" max="30" style="width:58px;padding:4px 6px"></label>
         </div>
         <canvas id="f1Canvas"></canvas>
-        <div class="muted" id="f1Hint" style="font-size:12.5px;margin-top:8px">Start a race broadcast (or a replay), click "Choose the race window", then mark the four areas by dragging a box around each. Boxes are remembered.</div>
+        <div class="muted" id="f1Hint" style="font-size:12.5px;margin-top:8px">Start a race broadcast (or a recording), click "Choose the race window", then mark the four areas by dragging a box around each. For ① and ②, drag from the top of P1 to the bottom of the last row. Boxes are remembered.</div>
       </div>
       <div class="side">
         <div class="card">
           <div style="font-weight:600;margin-bottom:8px">What the app sees</div>
-          <div class="f1read"><span>Leader</span><b id="f1Leader">–</b><canvas class="f1pv" id="f1pv-leader"></canvas></div>
-          <div class="f1read"><span>Team colour</span><b><i id="f1Swatch" class="msw" style="display:inline-block;vertical-align:middle"></i></b></div>
+          <div class="f1read"><span>Leader</span><b><i id="f1Swatch" class="msw" style="display:inline-block;vertical-align:middle;margin-right:6px"></i><span id="f1Leader">–</span></b></div>
+          <div class="f1read"><span>Order</span><span id="f1TableState" style="color:var(--text)">–</span><div id="f1Order" class="f1order"></div></div>
           <div class="f1read"><span>Track</span><b id="f1Track">–</b><canvas class="f1pv" id="f1pv-status"></canvas></div>
           <div class="f1read"><span>Lap</span><b id="f1Lap">–</b><canvas class="f1pv" id="f1pv-lap"></canvas></div>
           <div class="muted" id="f1Raw" style="font-size:11.5px;margin-top:6px;word-break:break-word"></div>
@@ -339,9 +342,11 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
           <label><input type="checkbox" id="f1OptFlags" checked> Safety car, VSC, yellow &amp; red flag</label>
           <label><input type="checkbox" id="f1OptHold" checked> Stay yellow/red while it lasts</label>
           <label><input type="checkbox" id="f1OptLead" checked> Lead changes (team colour)</label>
+          <label><input type="checkbox" id="f1OptPass" checked> Overtakes anywhere in the field</label>
+          <label><input type="checkbox" id="f1OptPit"> Short white blink for pit stops</label>
           <label><input type="checkbox" id="f1OptEnd" checked> Chequered flag celebration</label>
           <div class="row" style="margin-top:6px"><span class="muted" style="font-size:12.5px">Preview:</span>
-            <button class="small" data-f1t="sc">SC</button><button class="small" data-f1t="red">Red</button><button class="small" data-f1t="lead">Lead</button><button class="small" data-f1t="finish">Finish</button></div>
+            <button class="small" data-f1t="sc">SC</button><button class="small" data-f1t="red">Red</button><button class="small" data-f1t="lead">Lead</button><button class="small" data-f1t="pass">Overtake</button><button class="small" data-f1t="finish">Finish</button></div>
           <div class="row" style="margin-top:6px"><button class="small" id="f1FinishNow">🏁 Finish now (manual)</button><button class="small" id="f1Reset">Reset race memory</button></div>
         </div>
         <div class="card">
@@ -454,8 +459,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.0";
+const APP_VERSION = "2.1";
 const CHANGELOG = [
+  { v: "2.1", date: "29 Nov 2026", items: ["F1: the app now reads the whole timing tower and remembers every position. Overtakes anywhere in the field flash in the overtaking car's team colour; several at once become one combined flash.", "Pit stops (a car dropping 3+ places) aren't counted as overtakes; optional short white blink.", "When the tower disappears (replays, onboards, half-shown tower) the app holds the last order. Changes that happened while it was hidden are updated quietly, except a new leader, which still flashes.", "Please re-mark ① (now the whole names column, P1 to last) and ② (the whole column of team colour stripes). Number of cars is adjustable (default 22)."] },
   { v: "2.0", date: "29 Nov 2026", items: ["New 🏁 F1 tab (computer only): the app watches the race broadcast on your screen and reacts to what it shows, so it's always in sync with your stream and never spoils anything.", "Safety car, VSC, yellow and red flags: two quick flashes, then the lights stay yellow/red while it lasts.", "Lead changes flash in the new leader's team colour (taken from the broadcast graphics); the chequered flag triggers a celebration in the winner's colours.", "It remembers what it has already seen, so replays and graphics coming and going don't trigger anything twice."] },
   { v: "1.9", date: "29 Nov 2026", items: ["New ⚽ Match tab: your lights follow a live football match (data from ESPN). Goals flash in the scoring team's colours, yellow and red cards flash yellow/red, plus kick-off, half-time and a full-time celebration.", "Spoiler-free: the match list shows no scores, and the score, events and lights only update when the moment reaches YOUR screen.", "Big match clock showing what your TV should display. Type the clock from your screen and tap Sync (or tap the kick-off button) to line everything up, then fine-tune with ±1 s.", "Between events the lights can show the leading team's colour, or stay as they are."] },
   { v: "1.8", date: "29 Nov 2026", items: ["Voice pitch mode: colour and brightness are now in sync. A light only flashes once the pitch of that same moment is known, so it can't flash in the previous voice's colour.", "After a pause, the colour jumps straight to the new voice instead of fading over from the old one.", "Pitch is measured twice as often in voice mode."] },
@@ -1962,12 +1968,12 @@ function initMatch() {
 let matchListLoaded = false;
 function showMatchTab() { if (!matchListLoaded) { matchListLoaded = true; loadMatchList(); } }
 /* ---------- F1: read the broadcast from the screen ---------- */
-const F1_REG = { leader: ["P1 driver", "#ffb347"], stripe: ["Team colour", "#4cd38a"], status: ["Track status", "#ff5c6c"], lap: ["Lap", "#7c9cff"] };
+const F1_REG = { tower: ["Driver names", "#ffb347"], stripes: ["Team colours", "#4cd38a"], status: ["Track status", "#ff5c6c"], lap: ["Lap", "#7c9cff"] };
 const DRIVER_CODES = "VER HAD LAW LIN NOR PIA LEC HAM RUS ANT ALO STR GAS COL DOO OCO BEA ALB SAI HUL BOR PER BOT TSU RIC MAG ZHO SAR DEV".split(" ");
 const TESS = "https://cdn.jsdelivr.net/npm/";
 const f1 = { regions: store.get("f1Regions", {}), stream: null, video: null, ocr: null, mode: null, drag: null, queue: [], view: null };
 function f1Fresh() {
-  return { leader: null, cand: null, candN: 0, leaderCol: null, track: "clear", tCand: null, tCandN: 0, clearSince: null, ended: {}, lap: null, total: null, lapCand: null, lapCandN: 0, lapStarts: [], finalAt: null, finished: false };
+  return { leader: null, cand: null, candN: 0, leaderCol: null, order: null, cols: [], lastValid: null, hiddenSince: null, track: "clear", tCand: null, tCandN: 0, clearSince: null, ended: {}, lap: null, total: null, lapCand: null, lapCandN: 0, lapStarts: [], finalAt: null, finished: false };
 }
 f1.st = f1Fresh();
 function f1Log(t) { const el = $("#f1Log"); if (el.firstElementChild?.classList.contains("muted")) el.innerHTML = ""; el.insertAdjacentHTML("afterbegin", `<div><span class="muted">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span> ${t}</div>`); }
@@ -2072,17 +2078,21 @@ async function f1Tick() {
       }
     }
   }
-  // leader: same code 3 reads in a row (codes not on the driver list need 5)
-  const lr = await f1Read("leader", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), code = lr ? matchDriver(lr.text) : null;
-  if (lr) raws.push("P1: " + (lr.text || "·"));
-  if (code) {
-    if (code === st.cand) st.candN++; else { st.cand = code; st.candN = 1; }
-    const need = code.startsWith("?") ? 5 : 3, clean = code.replace("?", "");
-    if (st.candN >= need && clean !== st.leader) {
-      const col = f1.regions.stripe ? f1Stats(f1Crop(f1.regions.stripe, 20)).median : "#ffffff";
-      if (st.leader) { f1Log(`🏎 New leader: <b>${esc(clean)}</b> <i class="msw" style="display:inline-block;vertical-align:middle;background:${col}"></i>`); f1Emit("lead", { col, who: clean }); }
-      else f1Log(`<span class="muted">Leader is ${esc(clean)}</span>`);
-      st.leader = clean; st.leaderCol = col;
+  // whole timing tower: read every row, only trust complete-looking tables
+  const rows = await f1ReadTower();
+  if (rows) {
+    const N = rows.length, known = rows.filter(Boolean), dup = new Set(known).size !== known.length;
+    const valid = !dup && known.length >= Math.max(5, Math.ceil(N * 0.6));
+    raws.push(`table: ${known.length}/${N} names${dup ? ", duplicates" : ""}`);
+    if (!valid) {                                  // replay, onboard shot, half-hidden tower: keep the memory, change nothing
+      st.cand = null; st.candN = 0; st.hiddenSince ??= now;
+      $("#f1TableState").textContent = "not visible – holding last order";
+    } else {
+      const agrees = st.cand && rows.every((c, i) => !c || !st.cand[i] || c === st.cand[i]);
+      st.candN = agrees ? st.candN + 1 : 1;
+      st.cand = agrees ? rows.map((c, i) => c || st.cand[i]) : rows;
+      $("#f1TableState").textContent = `visible (${known.length}/${N})`;
+      if (st.candN >= 2) f1CommitOrder(st.cand, now);
     }
   }
   // lap counter "LAP 23/57": lap changes give lap times; final lap + one lap time = chequered flag
@@ -2104,6 +2114,7 @@ async function f1Tick() {
     if (avg && avg > 40 && avg < 200 && now > st.finalAt + avg) f1Finish("final lap completed");
   }
   $("#f1Leader").textContent = st.leader || "–"; $("#f1Swatch").style.background = st.leaderCol || "transparent";
+  if (st.order && !$("#f1Order").children.length) f1RenderOrder([]);
   $("#f1Track").textContent = TRACK_NAME[st.track]; $("#f1Lap").textContent = st.lap ? `${st.lap} / ${st.total}` : "–";
   $("#f1Raw").textContent = raws.join(" · ");
 }
@@ -2116,6 +2127,69 @@ function parseLap(text, st) {
   const pre = d.slice(0, -String(st.total).length), opts = [pre, pre.endsWith("1") ? pre.slice(0, -1) : null].filter(Boolean).map(Number);
   const exp = [st.lap, st.lap + 1], pick = opts.find(x => exp.includes(x)) ?? opts.find(x => x <= st.total);
   return pick ? [null, String(pick), String(st.total)] : null;
+}
+function f1Rows() { return clamp(+($("#f1Cars")?.value) || 22, 5, 30); }
+async function f1ReadTower() {
+  const r = f1.regions.tower; if (!r || !f1.video?.videoWidth || !f1.ocr) return null;
+  const N = f1Rows(), raw = f1Crop(r, N * 34), bin = f1Binarize(f1Crop(r, N * 34)), rowH = raw.height / N;
+  await f1.ocr.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", tessedit_pageseg_mode: "6" });
+  let res; try { res = await f1.ocr.recognize(bin); } finally { await f1.ocr.setParameters({ tessedit_pageseg_mode: "7" }); }
+  const rows = new Array(N).fill(null);
+  for (const line of res.data.lines || []) {
+    const i = Math.floor(((line.bbox.y0 + line.bbox.y1) / 2 - 12) / rowH);   // 12 = white border added by f1Binarize
+    if (i < 0 || i >= N) continue;
+    const code = matchDriver(line.text.toUpperCase());
+    if (code && !code.startsWith("?")) rows[i] = code;                      // only real driver codes count
+  }
+  return rows;
+}
+function f1RowColor(i) {
+  const r = f1.regions.stripes; if (!r) return "#ffffff";
+  const N = f1Rows(), sub = { x: r.x, w: r.w, y: r.y + r.h * (i + 0.2) / N, h: r.h * 0.6 / N };
+  const col = f1Stats(f1Crop(sub, 16)).median;
+  return Math.max(...parseColor(col)) < 40 ? "#ffffff" : col;
+}
+function f1CommitOrder(rows, now) {
+  const st = f1.st, gap = st.lastValid ? now - st.lastValid : Infinity;
+  st.lastValid = now; st.hiddenSince = null;
+  const cols = rows.map((c, i) => c ? f1RowColor(i) : null);
+  if (!st.order) {                                    // first good read: just remember, no flashes
+    st.order = rows.slice(); st.cols = cols; st.leader = rows[0]; st.leaderCol = cols[0];
+    f1Log(`<span class="muted">Order read: ${rows.map((c, i) => c ? (i + 1) + " " + c : "").filter(Boolean).slice(0, 6).join(", ")}…</span>`);
+    f1RenderOrder([]); return;
+  }
+  const old = st.order, nw = rows.slice();
+  for (let i = 0; i < nw.length; i++) if (!nw[i] && old[i] && !nw.includes(old[i])) nw[i] = old[i];   // unreadable row: keep who was there
+  const pOld = {}, pNew = {}; old.forEach((c, i) => c && (pOld[c] = i)); nw.forEach((c, i) => c && (pNew[c] = i));
+  const common = Object.keys(pNew).filter(c => c in pOld);
+  if (!common.some(c => pOld[c] !== pNew[c])) { st.order = nw; nw.forEach((c, i) => { if (c && cols[i]) st.cols[i] = cols[i]; }); return; }
+  const pitters = common.filter(c => pNew[c] - pOld[c] >= 3);          // dropped 3+ places at once: pit stop, not overtaken
+  const passes = [];
+  for (const a of common) {
+    if (pitters.includes(a) || pOld[a] <= pNew[a]) continue;
+    const victims = common.filter(b => b !== a && !pitters.includes(b) && pOld[b] < pOld[a] && pNew[b] > pNew[a]);
+    if (victims.length && victims.length <= 3) passes.push({ a, victims, pos: pNew[a] });
+  }
+  passes.sort((x, y) => x.pos - y.pos);
+  const leaderChanged = nw[0] && old[0] && nw[0] !== old[0];
+  st.order = nw; st.cols = nw.map((c, i) => cols[i] || st.cols[old.indexOf(c)] || null);
+  st.leader = nw[0]; st.leaderCol = st.cols[0] || st.leaderCol;
+  const changed = [...passes.map(p => p.a), ...pitters];
+  f1RenderOrder(changed);
+  if (gap > 6) {                                       // the table was hidden: these happened off-screen, catch up quietly
+    f1Log(`<span class="muted">Table back after ${Math.round(gap)} s – order updated quietly (${passes.length} overtake${passes.length === 1 ? "" : "s"} missed)</span>`);
+    if (leaderChanged) { f1Log(`🏎 New leader: <b>${esc(nw[0])}</b>`); f1Emit("lead", { col: st.leaderCol, who: nw[0] }); }
+    return;
+  }
+  for (const c of pitters) { f1Log(`🔧 ${esc(c)} P${pOld[c] + 1} → P${pNew[c] + 1} (pit stop?)`); f1Emit("pit"); }
+  for (const p of passes) f1Log(`⇄ <b>${esc(p.a)}</b> passes ${p.victims.map(esc).join(", ")} → P${p.pos + 1}`);
+  if (leaderChanged) { f1Log(`🏎 New leader: <b>${esc(nw[0])}</b>`); f1Emit("lead", { col: st.leaderCol, who: nw[0] }); }
+  const others = passes.filter(p => p.pos !== 0);
+  if (others.length) f1Emit("pass", { cols: others.map(p => st.cols[p.pos] || "#ffffff") });
+}
+function f1RenderOrder(changed) {
+  const st = f1.st;
+  $("#f1Order").innerHTML = (st.order || []).map((c, i) => `<div style="--c:${st.cols[i] || "#555"}" class="${changed.includes(c) ? "new" : ""}">${i + 1} ${c ? esc(c) : "?"}</div>`).join("");
 }
 function f1Finish(why) {
   const st = f1.st; if (st.finished) return; st.finished = true;
@@ -2145,6 +2219,7 @@ function f1Draw() {
     for (const [k2, r] of Object.entries(rects)) {
       const [label, col] = F1_REG[k2];
       g.strokeStyle = col; g.lineWidth = 2; g.strokeRect(ox + r.x * dw, oy + r.y * dh, r.w * dw, r.h * dh);
+      if (k2 === "tower" || k2 === "stripes") { const N = f1Rows(); g.lineWidth = 1; g.globalAlpha = 0.5; for (let i = 1; i < N; i++) { const y = oy + (r.y + r.h * i / N) * dh; g.beginPath(); g.moveTo(ox + r.x * dw, y); g.lineTo(ox + (r.x + r.w) * dw, y); g.stroke(); } g.globalAlpha = 1; }
       g.fillStyle = col; g.font = "bold 11px system-ui"; g.fillText(label, ox + r.x * dw + 2, Math.max(11, oy + r.y * dh - 4));
     }
   } else { g.fillStyle = "#8a8fa3"; g.font = "14px system-ui"; g.textAlign = "center"; g.fillText("No race window chosen yet", W / 2, H / 2); g.textAlign = "start"; }
@@ -2155,6 +2230,10 @@ async function f1Anim(c, ts, kind, col) {
   const L = ts.filter(id => data.lights[id]);
   const flashN = async (color, n, on = 220, off = 200) => { for (let i = 0; i < n; i++) { L.forEach(id => c.set(id, { on: true, color, bri: 254, transition: 0 })); await c.sleep(on); L.forEach(id => c.set(id, { on: true, color, bri: 8, transition: 0 })); await c.sleep(off); } };
   if (kind === "flag") await flashN(col, 2);
+  else if (kind === "pass") {                       // one quick blink per overtaking car's colour (max 3)
+    for (const cc of col.slice(0, 3)) { L.forEach(id => c.set(id, { on: true, color: cc, bri: 254, transition: 0 })); await c.sleep(300); L.forEach(id => c.set(id, { on: true, color: cc, bri: 40, transition: 0 })); await c.sleep(180); }
+  }
+  else if (kind === "pit") { L.forEach(id => c.set(id, { on: true, color: "#ffffff", bri: 200, transition: 0 })); await c.sleep(180); }
   else if (kind === "lead") { await flashN(col, 2); L.forEach(id => c.set(id, { on: true, color: col, bri: 254, transition: 0 })); await c.sleep(900); }
   else if (kind === "finish") {
     for (let k = 0; k < 10; k++) { L.forEach((id, i) => (i + k) % 2 ? c.set(id, { on: true, color: "#ffffff", bri: 254, transition: 0 }) : c.set(id, { on: true, bri: 1, transition: 0 })); await c.sleep(450); }
@@ -2173,8 +2252,9 @@ async function runF1Sync(c, ts) {
   while (true) {
     const e = f1.queue.shift();
     if (e) {
-      const want = e.kind === "flag" ? $("#f1OptFlags").checked : e.kind === "lead" ? $("#f1OptLead").checked : e.kind === "finish" ? $("#f1OptEnd").checked : false;
-      if (want) { await f1Anim(c, ts, e.kind, e.col || FLAGCOL[e.flag]); glowKey = ""; }
+      if (e.kind === "pass") while (f1.queue[0]?.kind === "pass") e.cols.push(...f1.queue.shift().cols);   // merge a burst of overtakes
+      const want = { flag: "#f1OptFlags", lead: "#f1OptLead", finish: "#f1OptEnd", pass: "#f1OptPass", pit: "#f1OptPit" }[e.kind];
+      if (want && $(want).checked) { await f1Anim(c, ts, e.kind, e.kind === "pass" ? e.cols : e.col || FLAGCOL[e.flag]); glowKey = ""; }
       continue;
     }
     const tr = f1.st.track, hold = $("#f1OptHold").checked && $("#f1OptFlags").checked && !!FLAGCOL[tr];
@@ -2202,6 +2282,9 @@ async function f1UseStream(stream) {
 }
 function initF1() {
   const cv = $("#f1Canvas");
+  if (f1.regions.leader || f1.regions.stripe) { delete f1.regions.leader; delete f1.regions.stripe; store.set("f1Regions", f1.regions); }
+  $("#f1Cars").value = store.get("f1Cars", 22);
+  $("#f1Cars").addEventListener("change", e => { store.set("f1Cars", f1Rows()); f1.st.order = null; f1.st.cand = null; });
   $$(".f1reg").forEach(b => b.addEventListener("click", () => {
     f1.mode = f1.mode === b.dataset.reg ? null : b.dataset.reg;
     $$(".f1reg").forEach(x => x.classList.toggle("on", x.dataset.reg === f1.mode));
@@ -2232,7 +2315,7 @@ function initF1() {
   $$("[data-f1t]").forEach(b => b.addEventListener("click", () => {
     const ts = targets(); if (!ts.length) return;
     if (current?.name === "F1 sync") return toast("Stop the sync to preview effects");
-    const k = b.dataset.f1t, kind = k === "sc" || k === "red" ? "flag" : k, col = k === "sc" ? "#ffc400" : k === "red" ? "#ff0000" : f1.st.leaderCol || "#ff8000";
+    const k = b.dataset.f1t, kind = k === "sc" || k === "red" ? "flag" : k, col = k === "sc" ? "#ffc400" : k === "red" ? "#ff0000" : k === "pass" ? ["#ff8000", "#27f4d2"] : f1.st.leaderCol || "#ff8000";
     startRun("Preview", ctx => { const snap = snapshot(ts); ctx.cleanups.push(() => restore(snap)); return f1Anim({ sleep: ctx.sleep, set: (id, st) => { ctx.check(); setLight(id, st); } }, ts, kind, col); });
   }));
   requestAnimationFrame(f1Draw);
