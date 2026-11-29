@@ -458,8 +458,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const CHANGELOG = [
+  { v: "2.3", date: "29 Nov 2026", items: ["Match tab: removed the Ekstraklasa (ESPN has no Polish football data) and added Scotland, Turkey, Belgium, Austria, Spain/Italy/France second divisions and the Club World Cup. All competitions in the list are checked against ESPN.", "Clearer message when a competition has no data."] },
   { v: "2.2", date: "29 Nov 2026", items: ["F1: tuned to the real 2026 broadcast graphics. The tower is now read using the position numbers, so it stays correct when the SAFETY CAR / VSC box pushes the table down.", "Team colours now come from a built-in 2026 grid table (the tower shows logos, not colour stripes), and logos like Williams' \"W\" no longer confuse the name reading.", "Multi-line status boxes (\"VIRTUAL SAFETY CAR\") are read properly.", "Please re-mark the areas: ① timing tower from the P1 number to the end of the names (without the gaps column), ② status box, ③ lap counter."] },
   { v: "2.1", date: "29 Nov 2026", items: ["F1: the app now reads the whole timing tower and remembers every position. Overtakes anywhere in the field flash in the overtaking car's team colour; several at once become one combined flash.", "Pit stops (a car dropping 3+ places) aren't counted as overtakes; optional short white blink.", "When the tower disappears (replays, onboards, half-shown tower) the app holds the last order. Changes that happened while it was hidden are updated quietly, except a new leader, which still flashes.", "Please re-mark ① (now the whole names column, P1 to last) and ② (the whole column of team colour stripes). Number of cars is adjustable (default 22)."] },
   { v: "2.0", date: "29 Nov 2026", items: ["New 🏁 F1 tab (computer only): the app watches the race broadcast on your screen and reacts to what it shows, so it's always in sync with your stream and never spoils anything.", "Safety car, VSC, yellow and red flags: two quick flashes, then the lights stay yellow/red while it lasts.", "Lead changes flash in the new leader's team colour (taken from the broadcast graphics); the chequered flag triggers a celebration in the winner's colours.", "It remembers what it has already seen, so replays and graphics coming and going don't trigger anything twice."] },
@@ -1666,20 +1667,19 @@ const LEAGUES = [
   ["ger.1", "Germany · Bundesliga"], ["ger.2", "Germany · 2. Bundesliga"], ["ger.dfb_pokal", "Germany · DFB-Pokal"],
   ["eng.1", "England · Premier League"], ["eng.2", "England · Championship"], ["eng.fa", "England · FA Cup"], ["eng.league_cup", "England · League Cup"],
   ["esp.1", "Spain · LaLiga"], ["ita.1", "Italy · Serie A"], ["fra.1", "France · Ligue 1"], ["ned.1", "Netherlands · Eredivisie"], ["por.1", "Portugal · Primeira Liga"],
-  ["pol.1", "Poland · Ekstraklasa"], ["usa.1", "USA · MLS"], ["custom", "Other (type ESPN code)…"]
+  ["sco.1", "Scotland · Premiership"], ["tur.1", "Turkey · Süper Lig"], ["bel.1", "Belgium · Pro League"], ["aut.1", "Austria · Bundesliga"],
+  ["esp.2", "Spain · LaLiga 2"], ["ita.2", "Italy · Serie B"], ["fra.2", "France · Ligue 2"], ["fifa.cwc", "FIFA Club World Cup"],
+  ["usa.1", "USA · MLS"], ["custom", "Other (type ESPN code)…"]
 ];
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/";
-const match = { league: store.get("mLeague", "ger.1"), day: new Date(), list: [], sel: store.get("mSel", null), delay: store.get("mDelay", 30), via: "direct" };
+const match = { league: (l => l === "pol.1" ? "ger.1" : l)(store.get("mLeague", "ger.1")), day: new Date(), list: [], sel: store.get("mSel", null), delay: store.get("mDelay", 30), via: "direct" };
 const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
 async function espnGet(path) {
   const url = ESPN + path + (path.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / 5000);
-  // ESPN normally allows browser access; if a browser blocks it, fall back to a public relay
-  if (match.via === "direct") {
-    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch {}
-    match.via = "relay";
-  }
-  const r = await fetch("https://corsproxy.io/?url=" + encodeURIComponent(url));
-  if (!r.ok) throw new Error("HTTP " + r.status);
+  let r;
+  try { r = await fetch(url); } catch { throw new Error("no connection to ESPN"); }
+  if (r.status === 400 || r.status === 404) throw new Error("ESPN doesn't cover this competition");
+  if (!r.ok) throw new Error("ESPN answered " + r.status);
   return r.json();
 }
 const leagueCode = () => match.league === "custom" ? ($("#mLeagueCustom").value.trim() || "ger.1") : match.league;
@@ -1726,7 +1726,7 @@ async function loadMatchList() {
   try {
     const j = await espnGet(`${leagueCode()}/scoreboard?dates=${ymd(match.day)}`);
     match.list = (j.events || []).map(parseEvent).sort((a, b) => a.date - b.date);
-  } catch (e) { match.error = "Couldn't load matches (" + e.message + "). Check the internet connection, or try another league."; match.list = []; }
+  } catch (e) { match.error = /cover/.test(e.message) ? "ESPN doesn't have data for this competition. Pick another one." : "Couldn't load matches (" + e.message + "). Check the internet connection."; match.list = []; }
   match.loading = false; renderMatchList();
 }
 function selectMatch(id) {
