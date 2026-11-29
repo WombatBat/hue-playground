@@ -247,6 +247,26 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
   </section>
 
   <section id="tab-match">
+    <div class="card" id="sbCard" style="margin-bottom:14px">
+      <div class="row">
+        <b style="font-size:15px">📺 Read the score from my screen</b>
+        <span class="muted" style="font-size:12.5px">Any competition (Ekstraklasa too) · PC with Chrome/Edge · share the <b>entire screen</b> · finds the score bar by itself</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="sbShare">🖥 Share my screen</button>
+        <button id="sbGo" disabled>▶ Start light sync</button>
+        <button class="small" id="sbRescan">Search again</button>
+        <b id="sbState" style="font-size:13px">–</b>
+      </div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <canvas id="sbPreview" style="height:34px;max-width:320px;border-radius:6px;background:#0b0c10"></canvas>
+        <b id="sbScore" style="font-size:18px;min-width:140px">– : –</b>
+        <label class="row" style="font-size:13px"><input type="color" id="sbHomeCol" value="#ffffff"><span id="sbHomeName">Home</span></label>
+        <label class="row" style="font-size:13px"><input type="color" id="sbAwayCol" value="#3b82f6"><span id="sbAwayName">Away</span></label>
+        <span class="muted" style="font-size:12.5px">Preview:</span><button class="small" data-sbt="Home">Home goal</button><button class="small" data-sbt="Away">Away goal</button>
+      </div>
+      <div id="sbLog" class="mlog" style="margin-top:8px;max-height:120px"><div class="muted">Goals will appear here.</div></div>
+    </div>
     <div class="match-wrap">
       <div class="card">
         <div class="row" style="margin-bottom:10px">
@@ -458,8 +478,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.4";
 const CHANGELOG = [
+  { v: "2.4", date: "29 Nov 2026", items: ["Match tab: new \"Read the score from my screen\" (PC). Share your entire screen and the app finds the TV score bar by itself, then flashes the scoring team's colours when a goal appears. Works for any competition, including the Ekstraklasa.", "Team colours for Ekstraklasa clubs are built in and can be changed with the colour pickers (remembered per team)."] },
   { v: "2.3", date: "29 Nov 2026", items: ["Match tab: removed the Ekstraklasa (ESPN has no Polish football data) and added Scotland, Turkey, Belgium, Austria, Spain/Italy/France second divisions and the Club World Cup. All competitions in the list are checked against ESPN.", "Clearer message when a competition has no data."] },
   { v: "2.2", date: "29 Nov 2026", items: ["F1: tuned to the real 2026 broadcast graphics. The tower is now read using the position numbers, so it stays correct when the SAFETY CAR / VSC box pushes the table down.", "Team colours now come from a built-in 2026 grid table (the tower shows logos, not colour stripes), and logos like Williams' \"W\" no longer confuse the name reading.", "Multi-line status boxes (\"VIRTUAL SAFETY CAR\") are read properly.", "Please re-mark the areas: ① timing tower from the P1 number to the end of the names (without the gaps column), ② status box, ③ lap counter."] },
   { v: "2.1", date: "29 Nov 2026", items: ["F1: the app now reads the whole timing tower and remembers every position. Overtakes anywhere in the field flash in the overtaking car's team colour; several at once become one combined flash.", "Pit stops (a car dropping 3+ places) aren't counted as overtakes; optional short white blink.", "When the tower disappears (replays, onboards, half-shown tower) the app holds the last order. Changes that happened while it was hidden are updated quietly, except a new leader, which still flashes.", "Please re-mark ① (now the whole names column, P1 to last) and ② (the whole column of team colour stripes). Number of cars is adjustable (default 22)."] },
@@ -2333,6 +2354,143 @@ function initF1() {
   }));
   requestAnimationFrame(f1Draw);
 }
+/* ---------- Football from the screen (finds the score bar by itself) ---------- */
+const SB_COLORS = { // Ekstraklasa & common abbreviations -> [main, second]; editable in the app
+  POG: ["#a3123a", "#1f3a93"], LEG: ["#00a650", "#e30613"], LPO: ["#0055a5", "#ffffff"], LECH: ["#0055a5", "#ffffff"], RAK: ["#d1001f", "#1e3f99"],
+  JAG: ["#ffd200", "#d10a11"], WID: ["#d20a11", "#ffffff"], GOR: ["#1e5aa8", "#ffffff"], GZA: ["#1e5aa8", "#ffffff"], CRA: ["#e30613", "#ffffff"],
+  ZAG: ["#f58220", "#009245"], ZLU: ["#f58220", "#009245"], KOR: ["#ffcc00", "#e30613"], KKI: ["#ffcc00", "#e30613"], PIA: ["#003f87", "#d2001e"],
+  PGL: ["#003f87", "#d2001e"], MOT: ["#ffd700", "#0033a0"], RAD: ["#00843d", "#e30613"], GKS: ["#007a3d", "#ffde00"], GKA: ["#007a3d", "#ffde00"],
+  LGD: ["#007a3d", "#ffffff"], ARK: ["#ffd200", "#0050a0"], TER: ["#f39200", "#0047ab"], BBT: ["#f39200", "#0047ab"], WPL: ["#0050a0", "#ffffff"],
+  STA: ["#0055a5", "#ffffff"], WIS: ["#d50032", "#ffffff"], PUS: ["#00843d", "#ffffff"]
+};
+const sb = { stream: null, video: null, region: null, score: null, cand: null, candN: 0, lastSeen: 0, queue: [], colors: store.get("sbColors", {}) };
+const sbCol = abbr => sb.colors[abbr] || SB_COLORS[abbr] || null;
+function sbLog(t) { const el = $("#sbLog"); if (el.firstElementChild?.classList.contains("muted")) el.innerHTML = ""; el.insertAdjacentHTML("afterbegin", `<div><span class="muted">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span> ${t}</div>`); }
+function sbCrop(r, targetW) {
+  const v = sb.video, W = v.videoWidth, H = v.videoHeight, sw = r.w * W, sh = r.h * H, k = targetW / sw;
+  const c = document.createElement("canvas"); c.width = Math.round(sw * k); c.height = Math.max(8, Math.round(sh * k));
+  c.getContext("2d", { willReadFrequently: true }).drawImage(v, r.x * W, r.y * H, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+// "POG 1 - 0 LEG", "POG 1:0 LEG 23:41", with O/0 and I/1 mix-ups tolerated
+function sbParse(text) {
+  const t = text.toUpperCase().replace(/[ĄĆĘŁŃÓŚŹŻ]/g, ch => ({ Ą: "A", Ć: "C", Ę: "E", Ł: "L", Ń: "N", Ó: "O", Ś: "S", Ź: "Z", Ż: "Z" }[ch]));
+  const m = t.match(/\b([A-Z]{3,4})\s*([0-9OIL]{1,2})\s*[-–—:|]?\s*([0-9OIL]{1,2})\s*([A-Z]{3,4})\b/);
+  if (!m) return null;
+  const num = s => +s.replace(/O/g, "0").replace(/[IL]/g, "1");
+  const a = num(m[2]), b = num(m[3]);
+  if (isNaN(a) || isNaN(b) || a > 15 || b > 15 || m[1] === m[4]) return null;
+  return { home: m[1], away: m[4], a, b };
+}
+async function sbScan() {
+  const ocr = await f1Ocr();
+  await ocr.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "11" });
+  try {
+    for (const band of [{ x: 0, y: 0, w: 1, h: 0.3 }, { x: 0, y: 0.7, w: 1, h: 0.3 }]) {
+      const c = sbCrop(band, 2200), res = await ocr.recognize(c);
+      for (const line of res.data.lines || []) {
+        const p = sbParse(line.text); if (!p) continue;
+        const b = line.bbox, padX = (b.x1 - b.x0) * 0.25, padY = (b.y1 - b.y0) * 0.6;
+        sb.region = { x: band.x + Math.max(0, b.x0 - padX) / c.width * band.w, y: band.y + Math.max(0, b.y0 - padY) / c.height * band.h,
+          w: Math.min(c.width, b.x1 - b.x0 + 2 * padX) / c.width * band.w, h: Math.min(c.height, b.y1 - b.y0 + 2 * padY) / c.height * band.h };
+        return p;
+      }
+    }
+  } finally { await ocr.setParameters({ tessedit_pageseg_mode: "7" }); }
+  return null;
+}
+async function sbRead() {
+  const ocr = await f1Ocr(), c = sbCrop(sb.region, 700), bin = f1Binarize(c);
+  const pv = $("#sbPreview"); pv.width = c.width; pv.height = c.height; pv.getContext("2d").drawImage(c, 0, 0);
+  await ocr.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "7" });
+  const t1 = (await ocr.recognize(bin)).data.text;
+  return sbParse(t1) || sbParse((await ocr.recognize(c)).data.text);   // try the cleaned-up and the original picture
+}
+function sbShowTeams() {
+  const s = sb.score; if (!s) return;
+  $("#sbScore").textContent = `${s.home} ${s.a} : ${s.b} ${s.away}`;
+  for (const [side, abbr] of [["Home", s.home], ["Away", s.away]]) {
+    const inp = $("#sb" + side + "Col"); inp.value = (sbCol(abbr) || [side === "Home" ? "#ffffff" : "#3b82f6"])[0]; inp.dataset.abbr = abbr;
+    $("#sb" + side + "Name").textContent = abbr + (SB_COLORS[abbr] || sb.colors[abbr] ? "" : " (pick colour)");
+  }
+}
+async function sbLoop() {
+  let lastScan = 0;
+  while (sb.stream) {
+    const now = Date.now() / 1000;
+    try {
+      if (!sb.region || (now - sb.lastSeen > 25 && now - lastScan > 6)) {
+        lastScan = now; $("#sbState").textContent = "Looking for the score bar…";
+        const p = await sbScan();
+        if (p) { $("#sbState").textContent = "Score bar found ✓"; if (!sb.score) { sb.score = p; sbShowTeams(); sbLog(`<span class="muted">Found ${esc(p.home)} ${p.a}:${p.b} ${esc(p.away)}</span>`); } sb.lastSeen = now; }
+      } else {
+        const p = await sbRead();
+        const s = sb.score;
+        if (p && (!s || (p.home === s.home && p.away === s.away))) {
+          sb.lastSeen = now; $("#sbState").textContent = "Reading the score bar ✓";
+          const same = sb.cand && sb.cand.a === p.a && sb.cand.b === p.b;
+          sb.cand = p; sb.candN = same ? sb.candN + 1 : 1;
+          if (sb.candN >= 2 && s && (p.a !== s.a || p.b !== s.b)) {
+            const da = p.a - s.a, db = p.b - s.b;
+            sb.score = p; sbShowTeams();
+            if ((da === 1 && db === 0) || (da === 0 && db === 1)) {
+              const side = da ? p.home : p.away;
+              sbLog(`⚽ <b>Goal ${esc(side)}</b> · ${esc(p.home)} ${p.a}:${p.b} ${esc(p.away)}`);
+              sb.queue.push({ cols: (da ? $("#sbHomeCol") : $("#sbAwayCol")).value, abbr: side });
+            } else sbLog(`<span class="muted">Score now ${p.a}:${p.b} (corrected / caught up, no flash)</span>`);
+          } else if (!s && sb.candN >= 2) { sb.score = p; sbShowTeams(); }
+        } else if (now - sb.lastSeen > 3) $("#sbState").textContent = "Score bar not visible (replay or ad) – keeping the score";
+      }
+    } catch (e) { console.warn(e); }
+    await wait(700);
+  }
+}
+async function runScreenScore(c, ts) {
+  ts = ts.filter(id => data.lights[id].state?.reachable !== false);
+  if (!ts.length) throw new Error("None of the target lights are reachable");
+  const snap = snapshot(ts);
+  c.onStop(() => { restore(snap); $("#sbGo").textContent = "▶ Start light sync"; });
+  $("#sbGo").textContent = "■ Stop light sync";
+  sb.queue.length = 0;
+  while (true) {
+    const e = sb.queue.shift();
+    if (e) {
+      const main = e.cols, second = (sbCol(e.abbr) || [])[1] || "#ffffff";
+      await matchAnim(c, ts, "goal", [main, second === main ? "#ffffff" : second]);
+      restore(snap);
+    }
+    await c.sleep(200);
+  }
+}
+function initScreenScore() {
+  $("#sbShare").addEventListener("click", async () => {
+    if (!navigator.mediaDevices?.getDisplayMedia) return toast("Reading the screen needs Chrome or Edge on a computer.");
+    let stream; try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: false }); } catch (e) { if (e.name !== "NotAllowedError") toast(e.message); return; }
+    sb.stream?.getTracks().forEach(t => t.stop());
+    sb.stream = stream; sb.video = document.createElement("video"); sb.video.muted = true; sb.video.srcObject = stream; await sb.video.play();
+    sb.region = null; sb.score = null; sb.cand = null;
+    stream.getVideoTracks()[0].addEventListener("ended", () => { sb.stream = null; $("#sbState").textContent = "Screen sharing stopped."; });
+    $("#sbState").textContent = "Loading text recognition…";
+    try { await f1Ocr(); } catch (e) { $("#sbState").textContent = "Text recognition couldn't load: " + e.message; return; }
+    $("#sbGo").disabled = false; sbLoop();
+  });
+  $("#sbGo").addEventListener("click", () => {
+    if (current?.name === "Screen score") return stopCurrent();
+    const ts = targets(); if (!ts.length) return toast("No lights to target");
+    startRun("Screen score", ctx => runScreenScore({ sleep: ctx.sleep, set: (id, s) => { ctx.check(); setLight(id, s); }, onStop: fn => ctx.cleanups.push(fn) }, ts));
+  });
+  for (const side of ["Home", "Away"]) $("#sb" + side + "Col").addEventListener("input", e => {
+    const abbr = e.target.dataset.abbr; if (!abbr) return;
+    sb.colors[abbr] = [e.target.value, (sbCol(abbr) || [])[1] || "#ffffff"]; store.set("sbColors", sb.colors); sbShowTeams();
+  });
+  $$("[data-sbt]").forEach(b => b.addEventListener("click", () => {
+    const ts = targets(); if (!ts.length) return;
+    if (current?.name === "Screen score") { sb.queue.push({ cols: $("#sb" + b.dataset.sbt + "Col").value, abbr: $("#sb" + b.dataset.sbt + "Col").dataset.abbr }); return; }
+    const col = $("#sb" + b.dataset.sbt + "Col").value;
+    startRun("Preview", ctx => { const snap = snapshot(ts); ctx.cleanups.push(() => restore(snap)); return matchAnim({ sleep: ctx.sleep, set: (id, st) => { ctx.check(); setLight(id, st); } }, ts, "goal", [col, "#ffffff"]); });
+  }));
+  $("#sbRescan").addEventListener("click", () => { sb.region = null; });
+}
 function random(a, b) { return a + Math.random() * (b - a); }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 let log = null;
@@ -2648,6 +2806,7 @@ renderEffects();
 initRoom3d();
 initMatch();
 initF1();
+initScreenScore();
 initVersioning();
 renderScriptPick();
 const savedTab = store.get("tab", "lights");
