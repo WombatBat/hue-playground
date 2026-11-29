@@ -85,6 +85,9 @@ h2:first-child{margin-top:4px}
 .fx .pval{width:52px;flex:none;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
 .fx .fxstatus{font-size:12px;color:var(--accent);min-height:16px}
 .fx label.ctrl{cursor:pointer;font-size:13px}
+.fx.wide{grid-column:1/-1}
+.fxviz{width:100%;height:90px;display:block;background:#0b0c10;border:1px solid var(--line);border-radius:10px}
+@media (min-width:900px){.fx.wide .ctrl{max-width:560px}}
 .room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
 @media (max-width:1000px){.room3d-wrap{grid-template-columns:1fr}}
 @media (max-width:600px){
@@ -788,6 +791,89 @@ $("#speed").addEventListener("input", () => { $("#speedLabel").textContent = (+s
 const colorTargets = ts => ts.filter(id => hasColor(data.lights[id]));
 
 const EFFECTS = [
+  { name: "Sound reactive", wide: true, viz: true,
+    desc: "Uses your microphone: lights pulse with voices and music. Level matching adapts automatically to loud or quiet rooms; Sensitivity sets how much quieter sounds still register. Keep this page open (the screen stays on while it runs).",
+    params: [
+      { key: "sens", label: "Sensitivity", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
+      { key: "decay", label: "Fade-out", type: "range", min: 0.1, max: 1.5, step: 0.05, value: 0.35, unit: " s" },
+      { key: "floor", label: "Min light", type: "range", min: 0, max: 50, step: 5, value: 5, unit: "%" },
+      { key: "freqColor", label: "Colour follows frequency (bass = red … treble = violet)", type: "checkbox", value: true },
+      { key: "color", label: "Fixed colour", type: "color", value: "#ff3cc8" },
+      { key: "split", label: "Split frequency bands across lights (equaliser)", type: "checkbox", value: false }
+    ],
+    async run(c, ts) {
+      ts = ts.filter(id => data.lights[id].state?.reachable !== false);
+      if (!ts.length) throw new Error("None of the target lights are reachable");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the microphone here. Open the app over https (the GitHub Pages link) or as a local file in Chrome.");
+      // created synchronously inside the click so iOS allows audio
+      const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+      const micP = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      let stream;
+      try { stream = await micP; } catch (e) { ac.close(); throw new Error("Microphone access was refused. Allow it in the browser (Safari: aA menu → Website Settings → Microphone)."); }
+      await ac.resume();
+      const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
+      an.fftSize = 2048; an.smoothingTimeConstant = 0.55; src.connect(an);
+      let wake = null; try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+      const snap = snapshot(ts);
+      c.onStop(() => { stream.getTracks().forEach(t => t.stop()); ac.close(); try { wake?.release(); } catch {} restore(snap); });
+
+      const freq = new Float32Array(an.frequencyBinCount), timeBuf = new Float32Array(an.fftSize);
+      const hzPerBin = ac.sampleRate / an.fftSize;
+      const bandEdges = n => { const lo = Math.log(50), hi = Math.log(10000); return Array.from({ length: n + 1 }, (_, i) => Math.exp(lo + (hi - lo) * i / n)); };
+      const hueOf = f => clamp(Math.log(f / 80) / Math.log(5000 / 80), 0, 1) * 280; // 80 Hz red … 5 kHz violet
+      const bandPower = (f0, f1) => { let sum = 0, n = 0; for (let i = Math.max(1, Math.floor(f0 / hzPerBin)); i <= Math.min(freq.length - 1, Math.ceil(f1 / hzPerBin)); i++) { sum += Math.pow(10, freq[i] / 10); n++; } return n ? 10 * Math.log10(sum / n + 1e-12) : -120; };
+      // per-channel state: env (0..1 output), peak (AGC reference in dB), hue
+      const mk = () => ({ env: 0, peak: -50, hue: 0 });
+      let main = mk(), bands = [], lastSplit = null;
+      const sent = {};
+      let last = performance.now(), lastViz = 0;
+      const level = (ch, dB, p, dt) => {
+        ch.peak = Math.max(dB, Math.max(-60, ch.peak - 4 * dt));          // AGC: remember recent loudness, forget slowly
+        const range = 12 + p.sens * 0.38;                                  // 12..50 dB window below the recent peak
+        const v = dB < -85 ? 0 : clamp(1 - (ch.peak - dB) / range, 0, 1);
+        const target = v * v;                                              // perceptual curve: quiet stays subtle
+        ch.env += (target - ch.env) * clamp(target > ch.env ? dt / 0.03 : dt / p.decay, 0, 1);
+        return ch.env;
+      };
+      while (true) {
+        const now = performance.now(), dt = Math.min(0.2, (now - last) / 1000); last = now;
+        const p = c.params;
+        an.getFloatFrequencyData(freq);
+        an.getFloatTimeDomainData(timeBuf);
+        let rms = 0; for (const x of timeBuf) rms += x * x; rms = Math.sqrt(rms / timeBuf.length);
+        const dB = 20 * Math.log10(rms + 1e-9);
+        // spectral centroid between 40 Hz and 8 kHz -> "pitch" colour
+        let num = 0, den = 0;
+        for (let i = Math.floor(40 / hzPerBin); i < Math.min(freq.length, 8000 / hzPerBin); i++) { const m = Math.pow(10, freq[i] / 20); num += m * i * hzPerBin; den += m; }
+        const centroid = den > 0 ? num / den : 200;
+        level(main, dB, p, dt);
+        if (main.env > 0.05) main.hue += (hueOf(centroid) - main.hue) * clamp(dt / 0.25, 0, 1);
+
+        if (p.split !== lastSplit) { bands = ts.map(mk); lastSplit = p.split; }
+        const edges = bandEdges(ts.length);
+        if (p.split) ts.forEach((id, i) => { const b = bands[i]; level(b, bandPower(edges[i], edges[i + 1]), p, dt); b.hue = hueOf(Math.sqrt(edges[i] * edges[i + 1])); });
+
+        // pick the light that is furthest from where it should be (bridge takes ~10 commands/s)
+        let best = null, bestScore = 6;
+        ts.forEach((id, i) => {
+          const ch = p.split ? bands[i] : main, L = data.lights[id];
+          const fl = p.floor / 100, bri = Math.round(clamp((fl + (1 - fl) * ch.env) * 254, 1, 254));
+          const col = p.freqColor ? hslToHex(ch.hue, 100, 50) : p.color;
+          const xy = hasColor(L) ? (() => { const [r, g, b] = parseColor(col); return rgbToXy(r, g, b, gamutOf(L)); })() : null;
+          const s = sent[id];
+          const score = !s ? 999 : Math.abs(s.bri - bri) + (xy && s.xy ? Math.hypot(xy[0] - s.xy[0], xy[1] - s.xy[1]) * 500 : 0);
+          if (score > bestScore) { bestScore = score; best = { id, bri, xy }; }
+        });
+        if (best) {
+          const st = { on: true, bri: best.bri, transitiontime: 1 };
+          if (best.xy) st.xy = best.xy;
+          c.set(best.id, st); sent[best.id] = { bri: best.bri, xy: best.xy };
+        }
+        if (now - lastViz > 33) { lastViz = now; drawSoundViz(c.viz, freq, hzPerBin, p, main, bands, edges, hueOf); }
+        c.status(dB < -85 ? "Listening… (very quiet)" : `Listening · loudness ${Math.round(main.env * 100)}% · pitch ≈ ${Math.round(centroid)} Hz`);
+        await c.sleep(50);
+      }
+    } },
   { name: "Rainbow wave", desc: "Colors roll smoothly across your lights.", async run(c, ts) {
       ts = colorTargets(ts); let t = 0;
       while (true) {
@@ -1286,14 +1372,38 @@ function show3d() {
   autoPlace(); renderPlaceList();
   if (!rafOn) { rafOn = true; lastFrame = 0; requestAnimationFrame(frame); }
 }
+function drawSoundViz(cv, freq, hzPerBin, p, main, bands, edges, hueOf) {
+  if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const N = 48, lo = Math.log(40), hi = Math.log(10000), meterW = 14, bw = (W - meterW - 8) / N;
+  for (let k = 0; k < N; k++) {
+    const f0 = Math.exp(lo + (hi - lo) * k / N), f1 = Math.exp(lo + (hi - lo) * (k + 1) / N);
+    let m = -120; for (let i = Math.floor(f0 / hzPerBin); i <= Math.ceil(f1 / hzPerBin) && i < freq.length; i++) m = Math.max(m, freq[i]);
+    const h = clamp((m + 95) / 70, 0, 1) * (H - 4);
+    g.fillStyle = p.freqColor ? hslToHex(hueOf(Math.sqrt(f0 * f1)), 95, 55) : p.color;
+    g.globalAlpha = 0.85; g.fillRect(k * bw + 1, H - h, Math.max(1, bw - 2), h);
+  }
+  g.globalAlpha = 1;
+  if (p.split && bands.length > 1) {
+    g.strokeStyle = "rgba(255,255,255,.35)"; g.setLineDash([3, 3]);
+    for (let i = 1; i < edges.length - 1; i++) { const x = (Math.log(edges[i]) - lo) / (hi - lo) * N * bw; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    g.setLineDash([]);
+  }
+  // output level meter (what the lights get)
+  const lv = main.env;
+  g.fillStyle = "#2b2f3b"; g.fillRect(W - meterW, 0, meterW, H);
+  g.fillStyle = p.freqColor ? hslToHex(main.hue, 100, 55) : p.color; g.fillRect(W - meterW, H - lv * H, meterW, lv * H);
+}
 function random(a, b) { return a + Math.random() * (b - a); }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 let log = null;
 
 function renderEffects() {
-  $("#fxGrid").innerHTML = EFFECTS.map(fx => `<div class="card fx" data-name="${esc(fx.name)}">
+  $("#fxGrid").innerHTML = EFFECTS.map(fx => `<div class="card fx${fx.wide ? " wide" : ""}" data-name="${esc(fx.name)}">
     <div class="fxname">${esc(fx.name)}</div><div class="desc">${esc(fx.desc)}</div>
-    ${paramHtml(fx)}<div class="fxstatus"></div>
+    ${fx.viz ? `<canvas class="fxviz"></canvas>` : ""}${paramHtml(fx)}<div class="fxstatus"></div>
     <div><button class="primary">Start</button></div></div>`).join("");
   $$("#fxGrid .fx").forEach((card, i) => bindParams(card, EFFECTS[i]));
   $$("#fxGrid .fx").forEach((card, i) => $("button", card).addEventListener("click", () => {
@@ -1308,7 +1418,8 @@ function renderEffects() {
       set: (id, s) => { ctx.check(); setLight(id, s); },
       onStop: fn => ctx.cleanups.push(fn),
       get params() { return paramsOf(fx); },
-      status: t => { if (!ctx.stopped) statusEl.textContent = t; }
+      status: t => { if (!ctx.stopped) statusEl.textContent = t; },
+      viz: $(".fxviz", card)
     }, ts));
     ctxCleanupStatus(statusEl);
   }));
