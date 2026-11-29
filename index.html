@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e0f13">
+<title>Hue Playground</title>
+<style>
+:root{
+  --bg:#0e0f13;--panel:#171920;--panel2:#1e212a;--line:#2a2e3a;--text:#e9eaf0;--muted:#8a8fa3;
+  --accent:#ffb347;--accent2:#7c9cff;--danger:#ff5c6c;--ok:#4cd38a;--r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 13px;cursor:pointer;transition:background .15s,border-color .15s}
+button:hover{border-color:#41475a;background:#252935}
+button.primary{background:var(--accent);color:#1b1205;border-color:transparent;font-weight:600}
+button.primary:hover{filter:brightness(1.08)}
+button.danger{background:transparent;border-color:#5a2a31;color:#ff8b96}
+button.small{padding:4px 9px;font-size:12px;border-radius:8px}
+input[type=text],input[type=number],select,textarea{background:#0b0c10;border:1px solid var(--line);border-radius:10px;padding:8px 10px;outline:none}
+input[type=text]:focus,select:focus,textarea:focus{border-color:var(--accent2)}
+.muted{color:var(--muted)}
+header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;padding:12px 20px;background:rgba(14,15,19,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{font-weight:700;font-size:17px;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+.logo i{width:14px;height:14px;border-radius:50%;background:conic-gradient(#ff5f6d,#ffc371,#7cff9a,#47c6ff,#b06bff,#ff5f6d);box-shadow:0 0 14px rgba(255,180,90,.6)}
+.status{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:#555}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.err{background:var(--danger)}
+.spacer{flex:1}
+nav{display:flex;gap:4px;padding:10px 20px 0;flex-wrap:wrap}
+nav button{background:transparent;border:none;border-radius:10px 10px 0 0;padding:9px 15px;color:var(--muted);border-bottom:2px solid transparent}
+nav button.active{color:var(--text);border-bottom-color:var(--accent)}
+main{padding:18px 20px 60px;max-width:1400px;margin:0 auto}
+section{display:none}
+section.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;overflow:hidden}
+.card .glow{position:absolute;inset:-40% -20% auto auto;width:220px;height:220px;border-radius:50%;background:var(--c,#ffd9a0);filter:blur(60px);opacity:0;transition:opacity .4s,background .4s;pointer-events:none}
+.card.on .glow{opacity:calc(.12 + var(--b,1)*.38)}
+.card > *{position:relative}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.swatch{width:30px;height:30px;border-radius:50%;flex:none;background:#333;border:2px solid rgba(255,255,255,.08);transition:background .3s,box-shadow .3s}
+.card.on .swatch{background:var(--c);box-shadow:0 0 calc(4px + var(--b,1)*16px) var(--c)}
+.title{flex:1;min-width:0}
+.title .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.switch{position:relative;width:44px;height:24px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:#2b2f3b;border-radius:99px;cursor:pointer;transition:.2s}
+.switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#cfd2dc;border-radius:50%;transition:.2s}
+.switch input:checked + span{background:var(--accent)}
+.switch input:checked + span:before{transform:translateX(20px);background:#fff}
+.ctrl{display:flex;align-items:center;gap:10px;margin-top:8px}
+.ctrl .ic{width:18px;text-align:center;color:var(--muted);font-size:13px;flex:none}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:8px;border-radius:99px;background:#2b2f3b;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.35);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.35);cursor:pointer}
+input.bri{background:linear-gradient(90deg,#1a1a1a,#fff2d6)}
+input.ct{background:linear-gradient(90deg,#cfe1ff,#fff6e8,#ffb15c)}
+input.hue{background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red)}
+input[type=color]{width:34px;height:28px;border:none;background:none;padding:0;cursor:pointer;flex:none}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.presets b{width:20px;height:20px;border-radius:50%;cursor:pointer;border:2px solid rgba(255,255,255,.1);transition:transform .1s}
+.presets b:hover{transform:scale(1.15)}
+.unreach{display:none;margin-top:8px;font-size:12px;color:#ffb36b}
+.card.unreachable .unreach{display:block}
+.card.unreachable{opacity:.6}
+.sel{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12px;color:transparent;flex:none;user-select:none}
+.sel.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+h2{font-size:15px;margin:22px 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+h2:first-child{margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 12px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;user-select:none}
+.chip.on{border-color:var(--accent2);background:rgba(124,156,255,.15)}
+.scene{padding:10px 14px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;text-align:left}
+.scene:hover{border-color:var(--accent)}
+.fx{display:flex;flex-direction:column;gap:8px}
+.fx .fxname{font-weight:600;font-size:15px}
+.fx .desc{color:var(--muted);font-size:13px;flex:1}
+.fx.running{border-color:var(--accent)}
+.fx .plabel{width:74px;flex:none;color:var(--muted);font-size:12px}
+.fx .pval{width:52px;flex:none;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
+.fx .fxstatus{font-size:12px;color:var(--accent);min-height:16px}
+.fx label.ctrl{cursor:pointer;font-size:13px}
+.room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
+@media (max-width:1000px){.room3d-wrap{grid-template-columns:1fr}}
+@media (max-width:600px){
+  header{padding:10px 12px;gap:8px}header .status{order:5;width:100%}
+  nav{padding:6px 8px 0;overflow-x:auto;flex-wrap:nowrap}nav button{padding:8px 11px;flex:none}
+  main{padding:12px 10px 60px}.grid{grid-template-columns:1fr}
+  #room3d{height:420px}.editor .help{font-size:12px}
+  input[type=range]::-webkit-slider-thumb{width:24px;height:24px}
+}
+#room3d{width:100%;height:640px;display:block;border-radius:var(--r);border:1px solid var(--line);background:radial-gradient(ellipse at 50% 30%,#1a1d27,#0b0c10 75%);touch-action:none;cursor:grab}
+#room3d.drag{cursor:grabbing}#room3d.hover{cursor:pointer}
+.side{display:flex;flex-direction:column;gap:14px}
+.xyz label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
+.xyz input{width:62px;padding:5px 6px;border-radius:8px}
+.prow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line)}
+.prow .pn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.prow input[type=number]{width:52px;padding:4px 5px;border-radius:7px;font-size:12px}
+.prow .dot2{width:10px;height:10px;border-radius:50%;flex:none;background:#3a3f4d}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:14px}
+.running-pill{display:none;align-items:center;gap:8px;padding:5px 10px;border-radius:99px;background:rgba(255,179,71,.15);border:1px solid rgba(255,179,71,.5);font-size:12px}
+.running-pill.show{display:inline-flex}
+.running-pill i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.editor{display:grid;grid-template-columns:1fr 320px;gap:14px}
+@media (max-width:900px){.editor{grid-template-columns:1fr}}
+textarea.code{width:100%;min-height:380px;font:13px/1.55 ui-monospace,"Cascadia Code",Consolas,monospace;resize:vertical;tab-size:2;white-space:pre}
+pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Consolas,monospace;max-height:260px;overflow:auto;margin:0;white-space:pre-wrap;word-break:break-word}
+.log .err{color:#ff8b96}
+.help{font-size:12.5px}
+.help code{font:12px ui-monospace,Consolas,monospace;color:#ffd08a}
+.help div{margin-bottom:7px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#overlay{position:fixed;inset:0;background:rgba(5,6,9,.82);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+#overlay.show{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px;max-width:460px;width:100%}
+.modal h3{margin:0 0 6px;font-size:19px}
+.modal p{color:var(--muted);margin:6px 0 14px}
+.modal .row input{flex:1}
+.msg{margin-top:12px;font-size:13px;min-height:20px}
+.msg.err{color:#ff8b96}.msg.ok{color:var(--ok)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(80px);background:#2a1418;border:1px solid #5a2a31;color:#ffc2c8;padding:10px 16px;border-radius:12px;transition:transform .25s,opacity .25s;opacity:0;pointer-events:none;z-index:60;max-width:90vw}
+#toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+.empty{color:var(--muted);padding:30px;text-align:center;border:1px dashed var(--line);border-radius:var(--r)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><i></i>Hue Playground</div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
+  <span class="running-pill" id="runPill"><i></i><span id="runName">Running</span><button class="small" id="stopBtn">Stop</button></span>
+  <div class="spacer"></div>
+  <button id="allOn">All on</button>
+  <button id="allOff">All off</button>
+  <button id="refreshBtn" title="Refresh">⟳</button>
+  <button id="bridgeBtn">Bridge</button>
+</header>
+
+<nav id="tabs">
+  <button data-tab="lights" class="active">Lights</button>
+  <button data-tab="rooms">Rooms</button>
+  <button data-tab="scenes">Scenes</button>
+  <button data-tab="effects">Effects</button>
+  <button data-tab="room3d">3D Room</button>
+  <button data-tab="script">Script</button>
+  <button data-tab="api">API</button>
+</nav>
+
+<main>
+  <section id="tab-lights" class="active">
+    <div class="bar">
+      <span class="muted">Tick lights with ☐ to choose targets for effects and <code>set('selected', …)</code> in scripts.</span>
+      <div class="spacer"></div>
+      <button class="small" id="selAll">Select all</button>
+      <button class="small" id="selNone">Select none</button>
+    </div>
+    <div class="grid" id="lightsGrid"></div>
+  </section>
+
+  <section id="tab-rooms"><div class="grid" id="roomsGrid"></div></section>
+
+  <section id="tab-scenes"><div id="scenesList"></div></section>
+
+  <section id="tab-effects">
+    <div class="bar">
+      <b>Speed</b>
+      <input type="range" id="speed" min="-2" max="2" step="0.25" value="0" style="max-width:220px">
+      <span id="speedLabel" class="muted">1×</span>
+      <div class="spacer"></div>
+      <span class="muted">Targets: <span id="targetCount">0</span> light(s), picked on the Lights tab</span>
+    </div>
+    <div class="grid" id="fxGrid"></div>
+  </section>
+
+  <section id="tab-room3d">
+    <div class="bar">
+      <button class="primary" id="ghostStart">👻 Start ghost</button>
+      <label class="row" style="cursor:pointer"><input type="checkbox" id="ghostPreview"> Preview only (lights untouched)</label>
+      <label class="row" style="cursor:pointer" title="On touch screens: dragging a light changes its height"><input type="checkbox" id="heightMode"> Drag sets height</label>
+      <button class="small" id="zoomIn" title="Zoom in">＋</button><button class="small" id="zoomOut" title="Zoom out">－</button>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:12.5px">Drag a light to move it · <b>Shift</b>+drag to raise/lower · drag empty space to rotate · scroll to zoom</span>
+    </div>
+    <div class="room3d-wrap">
+      <canvas id="room3d"></canvas>
+      <div class="side">
+        <div class="card">
+          <div style="font-weight:600;margin-bottom:8px">Room size (metres)</div>
+          <div class="row xyz">
+            <label>W <input type="number" step="0.1" min="1" max="30" id="roomW"></label>
+            <label>D <input type="number" step="0.1" min="1" max="30" id="roomD"></label>
+            <label>H <input type="number" step="0.1" min="1.5" max="10" id="roomH"></label>
+          </div>
+        </div>
+        <div class="card">
+          <div style="font-weight:600;margin-bottom:4px">Lights in the room</div>
+          <div class="muted" style="font-size:12px;margin-bottom:8px">Tick a light to place it. Positions in metres: X across, Y height, Z depth.</div>
+          <div id="placeList"></div>
+        </div>
+        <div class="card fx" id="ghostSettings" data-name="Ghost"><div style="font-weight:600">Ghost settings</div><div id="ghostParams"></div><div class="fxstatus"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-script">
+    <div class="bar">
+      <select id="scriptPick"></select>
+      <button class="small" id="scriptSave">Save</button>
+      <button class="small" id="scriptSaveAs">Save as…</button>
+      <button class="small danger" id="scriptDelete">Delete</button>
+      <div class="spacer"></div>
+      <button class="primary" id="runScript">▶ Run <span class="muted" style="color:#4a3510">Ctrl+Enter</span></button>
+      <button id="stopScript">■ Stop <span class="muted">Esc</span></button>
+    </div>
+    <div class="editor">
+      <div>
+        <textarea class="code" id="code" spellcheck="false"></textarea>
+        <h2>Output</h2>
+        <pre class="log" id="scriptLog"></pre>
+      </div>
+      <div class="card help">
+        <div style="font-weight:600;font-size:14px;margin-bottom:10px">Script API</div>
+        <div><code>lights()</code> → array of <code>{id, name, room, on, bri, color, ct, reachable}</code></div>
+        <div><code>rooms()</code> → array of <code>{id, name, type, lights}</code></div>
+        <div><code>set(target, state)</code> target: id, name, array, <code>'all'</code> or <code>'selected'</code></div>
+        <div><code>room(nameOrId, state)</code> sets a whole room/zone</div>
+        <div style="margin-left:10px">state keys:<br>
+          <code>on</code> true/false<br>
+          <code>brightness</code> 0–100 &nbsp;or <code>bri</code> 1–254<br>
+          <code>color</code> '#ff0080', [r,g,b], or a CSS name<br>
+          <code>kelvin</code> 2000–6500 &nbsp;or <code>ct</code> 153–500<br>
+          <code>transition</code> fade time in ms<br>
+          <code>effect</code> 'colorloop' / 'none'<br>
+          <code>alert</code> 'select' / 'lselect'<br>
+          Setting color/brightness turns a light on unless you pass <code>on:false</code>.</div>
+        <div><code>scene(name)</code> activates a bridge scene</div>
+        <div><code>await sleep(ms)</code> pause (Stop interrupts it)</div>
+        <div><code>hsl(h, s, l)</code> → hex color · <code>rgb(r,g,b)</code></div>
+        <div><code>random(min, max)</code> · <code>pick(array)</code></div>
+        <div><code>log(...)</code> print to output</div>
+        <div><code>await api(method, path, body)</code> raw bridge call, e.g. <code>api('GET','/sensors')</code></div>
+        <div><code>await refresh()</code> re-read state from bridge</div>
+        <div class="muted" style="margin-top:10px">Commands are rate-limited (≈10/s) and merged per light, so fast loops won't overload the bridge.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-api">
+    <div class="bar" style="align-items:stretch">
+      <select id="apiMethod"><option>GET</option><option>PUT</option><option>POST</option><option>DELETE</option></select>
+      <input type="text" id="apiPath" value="/lights" style="flex:1;min-width:200px" placeholder="/lights/1/state">
+      <button class="primary" id="apiSend">Send</button>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <span class="muted">Quick:</span>
+      <button class="small" data-q="/lights">/lights</button>
+      <button class="small" data-q="/groups">/groups</button>
+      <button class="small" data-q="/scenes">/scenes</button>
+      <button class="small" data-q="/sensors">/sensors</button>
+      <button class="small" data-q="/rules">/rules</button>
+      <button class="small" data-q="/schedules">/schedules</button>
+      <button class="small" data-q="/config">/config</button>
+    </div>
+    <textarea class="code" id="apiBody" style="min-height:110px" placeholder='Body (JSON) for PUT/POST, e.g. {"on": true, "bri": 200}'></textarea>
+    <h2>Response</h2>
+    <pre class="log" id="apiOut" style="max-height:520px"></pre>
+  </section>
+</main>
+
+<div id="overlay">
+  <div class="modal">
+    <h3>Connect to your Hue Bridge</h3>
+    <p>Press the big round button on top of <b>your</b> bridge, then click Pair within 30 seconds. If several bridges are on the network, the app tries all of them and picks the one whose button you pressed.</p>
+    <div class="chips" id="bridgeList" style="margin-bottom:12px"></div>
+    <div class="row">
+      <input type="text" id="ipInput" placeholder="Auto-detect (or type an IP)">
+      <button id="findBtn">Search again</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="pairBtn" style="flex:1">Pair</button>
+    </div>
+    <div id="certHelp" class="card" style="display:none;margin-top:14px;padding:12px;font-size:13px">
+      <b>First time on this device?</b> Your bridge uses its own security certificate, which phones don't recognise.
+      Tap <a id="certLink" target="_blank" rel="noopener" style="color:var(--accent)">open the bridge</a>, choose <i>Show Details → visit this website</i> (Safari) or <i>Advanced → Proceed</i> (Chrome), then come back here and tap Pair.
+    </div>
+    <p style="margin-top:14px;font-size:12.5px">If your browser asks for permission to access devices on your local network, allow it.</p>
+    <div class="msg" id="pairMsg"></div>
+    <div class="row" style="margin-top:8px;justify-content:flex-end">
+      <button class="small" id="closeOverlay">Close</button>
+      <button class="small danger" id="forgetBtn">Forget bridge</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ---------- small helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("huepg." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("huepg." + k, JSON.stringify(v)); } catch {} }
+};
+let toastTimer;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4000); }
+
+/* ---------- color math ---------- */
+const GAMUTS = {
+  A: [[0.704, 0.296], [0.2151, 0.7106], [0.138, 0.08]],
+  B: [[0.675, 0.322], [0.409, 0.518], [0.167, 0.04]],
+  C: [[0.6915, 0.3083], [0.17, 0.7], [0.1532, 0.0475]]
+};
+function cross(a, b) { return a[0] * b[1] - a[1] * b[0]; }
+function inGamut(p, g) {
+  const [r, gr, b] = g;
+  const v1 = [gr[0] - r[0], gr[1] - r[1]], v2 = [b[0] - r[0], b[1] - r[1]], q = [p[0] - r[0], p[1] - r[1]];
+  const d = cross(v1, v2), s = cross(q, v2) / d, t = cross(v1, q) / d;
+  return s >= 0 && t >= 0 && s + t <= 1;
+}
+function closestOnSeg(a, b, p) {
+  const ap = [p[0] - a[0], p[1] - a[1]], ab = [b[0] - a[0], b[1] - a[1]];
+  const t = clamp((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]), 0, 1);
+  return [a[0] + ab[0] * t, a[1] + ab[1] * t];
+}
+function clampGamut(p, g) {
+  if (inGamut(p, g)) return p;
+  let best = null, bd = Infinity;
+  for (const [a, b] of [[g[0], g[1]], [g[1], g[2]], [g[2], g[0]]]) {
+    const c = closestOnSeg(a, b, p), d = (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2;
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+function rgbToXy(r, g, b, gamut) {
+  const lin = c => { c /= 255; return c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92; };
+  r = lin(r); g = lin(g); b = lin(b);
+  const X = r * 0.664511 + g * 0.154324 + b * 0.162028;
+  const Y = r * 0.283881 + g * 0.668433 + b * 0.047685;
+  const Z = r * 0.000088 + g * 0.072310 + b * 0.986039;
+  const s = X + Y + Z;
+  let p = s === 0 ? [0.3227, 0.329] : [X / s, Y / s];
+  p = clampGamut(p, gamut || GAMUTS.C);
+  return [+p[0].toFixed(4), +p[1].toFixed(4)];
+}
+function toHex(r, g, b) { return "#" + [r, g, b].map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join(""); }
+function xyToHex(x, y) {
+  if (!y) return "#ffffff";
+  const Y = 1, X = (Y / y) * x, Z = (Y / y) * (1 - x - y);
+  let r = X * 1.656492 - Y * 0.354851 - Z * 0.255038;
+  let g = -X * 0.707196 + Y * 1.655397 + Z * 0.036152;
+  let b = X * 0.051713 - Y * 0.121364 + Z * 1.011530;
+  r = Math.max(0, r); g = Math.max(0, g); b = Math.max(0, b);
+  const m = Math.max(r, g, b) || 1;
+  const gam = c => { c /= m; return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
+  return toHex(gam(r) * 255, gam(g) * 255, gam(b) * 255);
+}
+function ctToHex(ct) {
+  const t = 1e6 / ct / 100;
+  let r, g, b;
+  if (t <= 66) { r = 255; g = 99.4708025861 * Math.log(t) - 161.1195681661; b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307; }
+  else { r = 329.698727446 * Math.pow(t - 60, -0.1332047592); g = 288.1221695283 * Math.pow(t - 60, -0.0755148492); b = 255; }
+  return toHex(r, g, b);
+}
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360; s = clamp(s, 0, 100) / 100; l = clamp(l, 0, 100) / 100;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return toHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+const cssCtx = document.createElement("canvas").getContext("2d");
+function parseColor(c) {
+  if (Array.isArray(c)) return c.map(Number);
+  cssCtx.fillStyle = "#000"; cssCtx.fillStyle = String(c);
+  const v = cssCtx.fillStyle;
+  if (v.startsWith("#")) return [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16));
+  const m = v.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [255, 255, 255];
+}
+
+/* ---------- bridge connection ---------- */
+let cfg = store.get("cfg", null); // {ip, user}
+// A page served over https may only talk to the bridge over https (it uses a self-signed certificate).
+const SCHEME = location.protocol === "https:" ? "https" : "http";
+const data = { lights: {}, groups: {}, scenes: {} };
+
+async function api(method, path, body) {
+  if (!cfg) throw new Error("Not connected to a bridge");
+  const res = await fetch(`${SCHEME}://${cfg.ip}/api/${cfg.user}${path}`, {
+    method, body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body))
+  });
+  return res.json();
+}
+function hueErrors(res) {
+  if (!Array.isArray(res)) return [];
+  return res.filter(r => r && r.error).map(r => r.error);
+}
+function setStatus(state, text) {
+  $("#dot").className = "dot " + (state || "");
+  $("#statusText").textContent = text;
+}
+
+/* Rate-limited, coalescing command queue.
+   Hue guidance: ~10 light commands/s total, ~1 group command/s. */
+const queue = new Map();
+let pumping = false, lastAny = 0, lastGroup = 0;
+function mergeState(a, b) {
+  if (b.xy || b.ct != null || b.hue != null || b.sat != null) { delete a.xy; delete a.ct; delete a.hue; delete a.sat; }
+  return Object.assign(a, b);
+}
+let qSeq = 0;
+function enqueue(path, body) {
+  // scene recalls are one-shot commands: never merge them with other state
+  if ("scene" in body) { queue.set(path + "#" + (++qSeq), { path, body: { ...body } }); return pump(); }
+  const ex = queue.get(path);
+  if (ex) mergeState(ex.body, body); else queue.set(path, { path, body: { ...body } });
+  pump();
+}
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (queue.size) {
+      const now = performance.now();
+      let pick = null, minWait = Infinity;
+      for (const k of queue.keys()) {
+        const ready = Math.max(lastAny + 100, k.startsWith("/groups") ? lastGroup + 1000 : 0);
+        if (ready <= now) { pick = k; break; }
+        minWait = Math.min(minWait, ready - now);
+      }
+      if (!pick) { await wait(minWait); continue; }
+      const { path, body } = queue.get(pick); queue.delete(pick);
+      lastAny = now; if (path.startsWith("/groups")) lastGroup = now;
+      try {
+        const errs = hueErrors(await api("PUT", path, body));
+        if (errs.length) console.warn("Hue:", path, errs);
+        const bad = errs.find(e => e.type !== 201); // 201 = "device is off", harmless
+        if (bad) toast(bad.description);
+      } catch (e) { setStatus("err", "Bridge unreachable"); }
+    }
+  } finally { pumping = false; }
+}
+
+/* ---------- state helpers ---------- */
+function gamutOf(L) {
+  const c = L?.capabilities?.control;
+  if (c?.colorgamut) return c.colorgamut;
+  if (c?.colorgamuttype && GAMUTS[c.colorgamuttype]) return GAMUTS[c.colorgamuttype];
+  return GAMUTS.C;
+}
+function ctRange(L) { const c = L?.capabilities?.control?.ct; return c ? [c.min, c.max] : [153, 500]; }
+const hasColor = L => !!(L.state && ("xy" in L.state || "hue" in L.state));
+const hasCt = L => !!(L.state && "ct" in L.state);
+const hasBri = L => !!(L.state && "bri" in L.state);
+
+function toHueState(s, L) {
+  const o = {};
+  const gamut = L ? gamutOf(L) : GAMUTS.C;
+  const [ctMin, ctMax] = L ? ctRange(L) : [153, 500];
+  for (const k of Object.keys(s)) {
+    const v = s[k];
+    switch (k) {
+      case "on": o.on = !!v; break;
+      case "brightness": o.bri = clamp(Math.round(v / 100 * 253 + 1), 1, 254); break;
+      case "bri": o.bri = clamp(Math.round(v), 1, 254); break;
+      case "color": { const [r, g, b] = parseColor(v); o.xy = rgbToXy(r, g, b, gamut); break; }
+      case "kelvin": o.ct = clamp(Math.round(1e6 / v), ctMin, ctMax); break;
+      case "ct": o.ct = clamp(Math.round(v), ctMin, ctMax); break;
+      case "transition": o.transitiontime = Math.max(0, Math.round(v / 100)); break;
+      default: o[k] = v; // xy, hue, sat, effect, alert, scene, transitiontime...
+    }
+  }
+  if (L) {
+    if (!hasColor(L)) {
+      if (o.xy && hasCt(L) && o.ct == null) o.ct = Math.round((ctMin + ctMax) / 2);
+      delete o.xy; delete o.hue; delete o.sat; delete o.effect;
+    }
+    if (!hasCt(L)) delete o.ct;
+    if (!hasBri(L)) delete o.bri;
+  }
+  const touchesLight = o.bri != null || o.xy || o.ct != null || o.hue != null || o.sat != null || (o.effect && o.effect !== "none");
+  if (touchesLight && !("on" in o)) o.on = true;
+  return o;
+}
+function applyLocal(target, o) {
+  const st = target.state || target.action;
+  if (!st) return;
+  for (const k of ["on", "bri", "xy", "ct", "hue", "sat", "effect"]) if (k in o) st[k] = o[k];
+  if (o.xy) st.colormode = "xy"; else if (o.ct != null) st.colormode = "ct"; else if (o.hue != null || o.sat != null) st.colormode = "hs";
+}
+function setLight(id, s) {
+  const L = data.lights[id]; if (!L) return;
+  const o = toHueState(s, L);
+  if (!Object.keys(o).length) return;
+  applyLocal(L, o);
+  enqueue(`/lights/${id}/state`, o);
+  updateLightCard(id);
+}
+function setGroup(gid, s) {
+  const G = data.groups[gid];
+  const o = toHueState(s, null);
+  if (!Object.keys(o).length) return;
+  if (G) {
+    applyLocal(G, o);
+    if ("on" in o) G.state = { ...(G.state || {}), any_on: o.on, all_on: o.on };
+    for (const id of G.lights || []) if (data.lights[id]) { applyLocal(data.lights[id], toHueState(s, data.lights[id])); updateLightCard(id); }
+  }
+  enqueue(`/groups/${gid}/action`, o);
+  updateRoomCard(gid);
+}
+function lightColor(L) {
+  const s = L.state || {};
+  if (s.colormode === "xy" && s.xy) return xyToHex(s.xy[0], s.xy[1]);
+  if (s.colormode === "ct" && s.ct) return ctToHex(s.ct);
+  if (s.colormode === "hs" && s.hue != null) return hslToHex(s.hue / 65535 * 360, (s.sat ?? 254) / 254 * 100, 50);
+  if (s.xy) return xyToHex(s.xy[0], s.xy[1]);
+  if (s.ct) return ctToHex(s.ct);
+  return "#ffd9a0";
+}
+function roomOf(id) {
+  for (const [gid, G] of Object.entries(data.groups)) if (G.type === "Room" && (G.lights || []).includes(id)) return G.name;
+  return "";
+}
+
+async function refresh() {
+  if (!cfg) return;
+  try {
+    const [lights, groups, scenes] = await Promise.all([api("GET", "/lights"), api("GET", "/groups"), api("GET", "/scenes")]);
+    const errs = hueErrors(lights);
+    if (errs.some(e => e.type === 1)) { setStatus("err", "Not authorized"); openSetup("The bridge no longer recognizes this app. Please pair again."); return; }
+    if (errs.length) throw new Error(errs[0].description);
+    data.lights = lights; data.groups = groups; data.scenes = scenes;
+    setStatus("ok", `${cfg.ip} · ${Object.keys(lights).length} lights`);
+    renderAll();
+  } catch (e) {
+    setStatus("err", SCHEME === "https" ? "Bridge unreachable (home Wi-Fi? certificate accepted?)" : "Bridge unreachable");
+    console.warn(e);
+    if (await relocateBridge()) return refresh();
+  }
+}
+
+/* ---------- interaction tracking (don't fight the user's slider) ---------- */
+const touched = {};
+const touch = key => touched[key] = performance.now();
+const recentlyTouched = key => key in touched && performance.now() - touched[key] < 2500;
+
+/* ---------- Lights tab ---------- */
+let selected = new Set(store.get("selected", []));
+const PRESETS = ["#ff2a2a", "#ff8a00", "#ffd000", "#3cff6a", "#00d5ff", "#2a5bff", "#9b3cff", "#ff3cc8"];
+let lightsKey = "";
+function lightOrder() {
+  return Object.keys(data.lights).sort((a, b) => {
+    const ra = roomOf(a), rb = roomOf(b);
+    return ra.localeCompare(rb) || data.lights[a].name.localeCompare(data.lights[b].name);
+  });
+}
+function renderLights() {
+  const grid = $("#lightsGrid");
+  const ids = lightOrder();
+  const key = ids.join(",") + "|" + ids.map(i => data.lights[i].name + roomOf(i)).join(",");
+  if (!ids.length) { grid.innerHTML = `<div class="empty">No lights found.</div>`; lightsKey = ""; return; }
+  if (key !== lightsKey) {
+    lightsKey = key;
+    grid.innerHTML = ids.map(id => {
+      const L = data.lights[id];
+      const [ctMin, ctMax] = ctRange(L);
+      return `<div class="card light" data-id="${esc(id)}">
+        <div class="glow"></div>
+        <div class="top">
+          <span class="sel" title="Select for effects/scripts">✓</span>
+          <div class="swatch"></div>
+          <div class="title"><div class="name">${esc(L.name)}</div><div class="sub">${esc(roomOf(id) || L.type)} · #${esc(id)}</div></div>
+          <label class="switch"><input type="checkbox" class="on"><span></span></label>
+        </div>
+        ${hasBri(L) ? `<div class="ctrl"><span class="ic">☀</span><input type="range" class="bri" min="1" max="254"></div>` : ""}
+        ${hasCt(L) ? `<div class="ctrl"><span class="ic">K</span><input type="range" class="ct" min="${ctMin}" max="${ctMax}"></div>` : ""}
+        ${hasColor(L) ? `<div class="ctrl"><input type="color" class="color"><div class="presets">${PRESETS.map(c => `<b style="background:${c}" data-c="${c}"></b>`).join("")}</div></div>` : ""}
+        <div class="unreach">⚠ Unreachable (switched off at the wall?)</div>
+      </div>`;
+    }).join("");
+    $$(".card.light", grid).forEach(card => {
+      const id = card.dataset.id;
+      $(".on", card).addEventListener("change", e => { touch("l" + id); setLight(id, { on: e.target.checked }); });
+      $(".bri", card)?.addEventListener("input", e => { touch("l" + id); setLight(id, { bri: +e.target.value }); });
+      $(".ct", card)?.addEventListener("input", e => { touch("l" + id); setLight(id, { ct: +e.target.value }); });
+      $(".color", card)?.addEventListener("input", e => { touch("l" + id); setLight(id, { color: e.target.value }); });
+      $$(".presets b", card).forEach(b => b.addEventListener("click", () => { touch("l" + id); setLight(id, { color: b.dataset.c }); }));
+      $(".sel", card).addEventListener("click", () => {
+        selected.has(id) ? selected.delete(id) : selected.add(id);
+        store.set("selected", [...selected]); updateLightCard(id); updateTargetCount();
+      });
+    });
+  }
+  ids.forEach(updateLightCard);
+  updateTargetCount();
+}
+function updateLightCard(id) {
+  const card = $(`.card.light[data-id="${CSS.escape(id)}"]`);
+  const L = data.lights[id];
+  if (!card || !L) return;
+  const s = L.state || {};
+  const col = lightColor(L);
+  card.classList.toggle("on", !!s.on);
+  card.classList.toggle("unreachable", s.reachable === false);
+  card.style.setProperty("--c", col);
+  card.style.setProperty("--b", s.bri != null ? (s.bri / 254).toFixed(2) : 1);
+  $(".sel", card).classList.toggle("on", selected.has(id));
+  if (recentlyTouched("l" + id)) return;
+  $(".on", card).checked = !!s.on;
+  const bri = $(".bri", card); if (bri && s.bri != null) bri.value = s.bri;
+  const ct = $(".ct", card); if (ct && s.ct != null) ct.value = s.ct;
+  const c = $(".color", card); if (c) c.value = col;
+}
+
+/* ---------- Rooms tab ---------- */
+let roomsKey = "";
+function roomIds() {
+  return Object.keys(data.groups)
+    .filter(g => ["Room", "Zone", "LightGroup"].includes(data.groups[g].type) && (data.groups[g].lights || []).length)
+    .sort((a, b) => data.groups[a].type.localeCompare(data.groups[b].type) || data.groups[a].name.localeCompare(data.groups[b].name));
+}
+function scenesFor(gid) {
+  return Object.entries(data.scenes).filter(([, s]) => s.group === gid && !s.recycle).sort((a, b) => a[1].name.localeCompare(b[1].name));
+}
+function renderRooms() {
+  const grid = $("#roomsGrid");
+  const ids = roomIds();
+  const key = ids.map(g => g + data.groups[g].name + scenesFor(g).length).join(",");
+  if (!ids.length) { grid.innerHTML = `<div class="empty">No rooms or zones found.</div>`; roomsKey = ""; return; }
+  if (key !== roomsKey) {
+    roomsKey = key;
+    grid.innerHTML = ids.map(gid => {
+      const G = data.groups[gid];
+      const anyColor = (G.lights || []).some(id => data.lights[id] && hasColor(data.lights[id]));
+      const sc = scenesFor(gid);
+      return `<div class="card room" data-id="${esc(gid)}">
+        <div class="glow"></div>
+        <div class="top">
+          <div class="swatch"></div>
+          <div class="title"><div class="name">${esc(G.name)}</div><div class="sub">${esc(G.type === "Room" ? (G.class || "Room") : G.type)} · ${(G.lights || []).length} lights</div></div>
+          <label class="switch"><input type="checkbox" class="on"><span></span></label>
+        </div>
+        <div class="ctrl"><span class="ic">☀</span><input type="range" class="bri" min="1" max="254"></div>
+        <div class="ctrl"><span class="ic">K</span><input type="range" class="ct" min="153" max="500"></div>
+        ${anyColor ? `<div class="ctrl"><input type="color" class="color"><div class="presets">${PRESETS.map(c => `<b style="background:${c}" data-c="${c}"></b>`).join("")}</div></div>` : ""}
+        ${sc.length ? `<div class="chips" style="margin-top:12px">${sc.slice(0, 8).map(([sid, s]) => `<span class="chip" data-scene="${esc(sid)}">${esc(s.name)}</span>`).join("")}</div>` : ""}
+      </div>`;
+    }).join("");
+    $$(".card.room", grid).forEach(card => {
+      const gid = card.dataset.id;
+      $(".on", card).addEventListener("change", e => { touch("g" + gid); setGroup(gid, { on: e.target.checked }); });
+      $(".bri", card).addEventListener("input", e => { touch("g" + gid); setGroup(gid, { bri: +e.target.value }); });
+      $(".ct", card).addEventListener("input", e => { touch("g" + gid); setGroup(gid, { ct: +e.target.value }); });
+      $(".color", card)?.addEventListener("input", e => { touch("g" + gid); setGroup(gid, { color: e.target.value }); });
+      $$(".presets b", card).forEach(b => b.addEventListener("click", () => { touch("g" + gid); setGroup(gid, { color: b.dataset.c }); }));
+      $$("[data-scene]", card).forEach(ch => ch.addEventListener("click", () => activateScene(ch.dataset.scene)));
+    });
+  }
+  ids.forEach(updateRoomCard);
+}
+function updateRoomCard(gid) {
+  const card = $(`.card.room[data-id="${CSS.escape(gid)}"]`);
+  const G = data.groups[gid];
+  if (!card || !G) return;
+  const on = !!G.state?.any_on;
+  const a = G.action || {};
+  const firstOn = (G.lights || []).map(id => data.lights[id]).find(L => L?.state?.on);
+  const col = firstOn ? lightColor(firstOn) : lightColor({ state: a });
+  card.classList.toggle("on", on);
+  card.style.setProperty("--c", col);
+  card.style.setProperty("--b", a.bri != null ? (a.bri / 254).toFixed(2) : 1);
+  if (recentlyTouched("g" + gid)) return;
+  $(".on", card).checked = on;
+  if (a.bri != null) $(".bri", card).value = a.bri;
+  if (a.ct != null) $(".ct", card).value = a.ct;
+  const c = $(".color", card); if (c) c.value = col;
+}
+
+/* ---------- Scenes tab ---------- */
+function activateScene(sid) {
+  const s = data.scenes[sid]; if (!s) return;
+  enqueue(`/groups/${s.group || 0}/action`, { scene: sid });
+  setTimeout(refresh, 1200);
+}
+function renderScenes() {
+  const el = $("#scenesList");
+  const byGroup = {};
+  for (const [sid, s] of Object.entries(data.scenes)) {
+    if (s.recycle) continue;
+    const gname = s.group ? (data.groups[s.group]?.name || "Group " + s.group) : "Other";
+    (byGroup[gname] ||= []).push([sid, s]);
+  }
+  const names = Object.keys(byGroup).sort();
+  if (!names.length) { el.innerHTML = `<div class="empty">No scenes on the bridge yet. Create some in the Hue app.</div>`; return; }
+  el.innerHTML = names.map(n => `<h2>${esc(n)}</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px">${
+    byGroup[n].sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([sid, s]) => `<button class="scene" data-scene="${esc(sid)}">${esc(s.name)}</button>`).join("")
+  }</div>`).join("");
+  $$("[data-scene]", el).forEach(b => b.addEventListener("click", () => activateScene(b.dataset.scene)));
+}
+
+function renderAll() { renderLights(); renderRooms(); renderScenes(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
+
+/* ---------- run engine (effects + scripts share it) ---------- */
+class Stopped extends Error {}
+let current = null; // {name, ctx}
+function makeCtx() {
+  const ctx = { stopped: false, pending: new Set(), cleanups: [] };
+  ctx.sleep = ms => new Promise((res, rej) => {
+    if (ctx.stopped) return rej(new Stopped());
+    const p = { rej };
+    p.t = setTimeout(() => { ctx.pending.delete(p); ctx.stopped ? rej(new Stopped()) : res(); }, Math.max(0, ms));
+    ctx.pending.add(p);
+  });
+  ctx.check = () => { if (ctx.stopped) throw new Stopped(); };
+  ctx.stop = () => {
+    if (ctx.stopped) return;
+    ctx.stopped = true;
+    for (const p of ctx.pending) { clearTimeout(p.t); p.rej(new Stopped()); }
+    ctx.pending.clear();
+    for (const fn of ctx.cleanups) { try { fn(); } catch {} }
+  };
+  return ctx;
+}
+function stopCurrent() {
+  if (!current) return;
+  current.ctx.stop();
+  current = null;
+  updateRunUI();
+}
+async function startRun(name, fn, onError) {
+  stopCurrent();
+  const ctx = makeCtx();
+  const me = { name, ctx };
+  current = me;
+  updateRunUI();
+  try { await fn(ctx); }
+  catch (e) { if (!(e instanceof Stopped)) { console.error(e); onError ? onError(e) : toast(e.message); } }
+  finally { if (current === me) { current = null; ctx.stopped = true; updateRunUI(); } }
+}
+function ctxCleanupStatus(el) { if (current) current.ctx.cleanups.push(() => { el.textContent = ""; }); }
+function updateRunUI() {
+  $("#runPill").classList.toggle("show", !!current);
+  $("#runName").textContent = current ? current.name : "";
+  $$("#fxGrid .fx").forEach(c => {
+    const on = current && current.name === c.dataset.name;
+    c.classList.toggle("running", !!on);
+    $("button", c).textContent = on ? "Stop" : "Start";
+  });
+  const g = $("#ghostStart"); if (g) g.textContent = current?.name === "Ghost" ? "■ Stop ghost" : "👻 Start ghost";
+}
+
+function resolveLights(t) {
+  const all = Object.keys(data.lights);
+  if (t == null || t === "all") return all;
+  if (t === "selected") return [...selected].filter(id => data.lights[id]);
+  if (Array.isArray(t)) return [...new Set(t.flatMap(resolveLights))];
+  if (typeof t === "object" && t.id != null) return [String(t.id)];
+  const s = String(t);
+  if (data.lights[s]) return [s];
+  const lower = s.toLowerCase();
+  const byName = all.filter(id => data.lights[id].name.toLowerCase() === lower);
+  if (byName.length) return byName;
+  const g = resolveGroup(s);
+  if (g != null && data.groups[g]) return (data.groups[g].lights || []).filter(id => data.lights[id]);
+  return [];
+}
+function resolveGroup(t) {
+  if (t === "all" || t === 0 || t === "0") return "0";
+  const s = String(t);
+  if (data.groups[s]) return s;
+  return Object.keys(data.groups).find(g => data.groups[g].name.toLowerCase() === s.toLowerCase()) ?? null;
+}
+const targets = () => { const t = resolveLights("selected"); return t.length ? t : Object.keys(data.lights).filter(id => data.lights[id].state?.reachable !== false); };
+function updateTargetCount() { $("#targetCount").textContent = resolveLights("selected").length || `all (${Object.keys(data.lights).length})`; }
+
+/* ---------- Effects ---------- */
+const speed = () => Math.pow(2, +$("#speed").value);
+$("#speed").addEventListener("input", () => { $("#speedLabel").textContent = (+speed().toFixed(2)) + "×"; });
+const colorTargets = ts => ts.filter(id => hasColor(data.lights[id]));
+
+const EFFECTS = [
+  { name: "Rainbow wave", desc: "Colors roll smoothly across your lights.", async run(c, ts) {
+      ts = colorTargets(ts); let t = 0;
+      while (true) {
+        const step = 1200 / speed();
+        ts.forEach((id, i) => c.set(id, { color: hslToHex(t + i * 360 / Math.max(ts.length, 1), 100, 50), transition: step }));
+        t = (t + 25) % 360; await c.sleep(step);
+      } } },
+  { name: "Color loop", desc: "The bridge's built-in hue cycle. Runs on the lights themselves, so it's very smooth.", async run(c, ts) {
+      ts = colorTargets(ts);
+      ts.forEach(id => c.set(id, { effect: "colorloop", sat: 254 }));
+      c.onStop(() => ts.forEach(id => setLight(id, { effect: "none" })));
+      while (true) await c.sleep(60000);
+    } },
+  { name: "Fireplace", desc: "A realistic wood fire. Colours follow the real glow of hot embers and flames (about 1000–2200 K), with brighter moments also turning yellower, the way real fire does. Slow swells, independent flicker per light and occasional flare-ups, all as continuous fades. For best results, pick lights that are near each other.",
+    params: [
+      { key: "live", label: "Liveliness", type: "range", min: 0, max: 100, step: 5, value: 55, unit: "%" },
+      { key: "glow", label: "Embers ↔ Flames", type: "range", min: 0, max: 100, step: 5, value: 50, unit: "%" },
+      { key: "bright", label: "Brightness", type: "range", min: 10, max: 100, step: 5, value: 70, unit: "%" }
+    ],
+    async run(c, ts) {
+      ts = ts.filter(id => data.lights[id].state?.reachable !== false);
+      if (!ts.length) throw new Error("None of the target lights are reachable");
+      const snap = snapshot(ts);
+      c.onStop(() => restore(snap));
+      const n = ts.length;
+      // one light per tick, round-robin; each light's fade lasts until its next update -> continuous motion
+      const tick = Math.max(110, 340 / n), period = tick * n;
+      const tt = Math.ceil((period + 60) / 100);
+      // role: how "flame-like" vs "ember-like" each light is, spread evenly but irregularly
+      const st = ts.map((id, i) => ({ id, role: 0.25 + 0.6 * ((i * 0.618034 + 0.2) % 1), L: 0 }));
+      let G = 0, F = 0, k = 0;
+      const heat = (s, p) => clamp(0.30 + 0.25 * s.role + (p.glow - 50) / 100 * 0.4 + 0.16 * G + 0.2 * s.L + 0.38 * F * (0.6 + 0.4 * s.role), 0, 1);
+      // gentle 2.5 s fade into the fire
+      st.forEach(s => c.set(s.id, fireState(s.id, heat(s, c.params), c.params, 25)));
+      await c.sleep(2600);
+      let last = performance.now();
+      while (true) {
+        const now = performance.now(), dt = Math.min(0.5, (now - last) / 1000); last = now;
+        const p = c.params, live = p.live / 100;
+        G = clamp(ou(G, 0.12, 0.10 + 0.25 * live, dt), -1.5, 1.5);      // slow breathing of the whole fire
+        for (const s of st) s.L = clamp(ou(s.L, 1.5, 0.25 + 1.2 * live, dt), -2, 2); // fast local flicker
+        F *= Math.exp(-dt / 1.4);                                         // flare-ups decay
+        if (Math.random() < dt * (0.03 + 0.16 * live)) F = Math.min(1, F + random(0.3, 0.7)); // a log catches
+        const s = st[k++ % n];
+        c.set(s.id, fireState(s.id, heat(s, p), p, tt));
+        await c.sleep(tick);
+      }
+    } },
+  { name: "Ghost", desc: "A ghost drifts around the room you set up on the 3D Room tab and lights up the lamps it floats near. Uses the lights placed in the 3D room, not the Lights tab selection.",
+    params: [
+      { key: "speed", label: "Speed", type: "range", min: 0.1, max: 1.5, step: 0.1, value: 0.5, unit: " m/s" },
+      { key: "reach", label: "Reach", type: "range", min: 0.5, max: 4, step: 0.1, value: 1.6, unit: " m" },
+      { key: "ambient", label: "Other lights", type: "range", min: 0, max: 30, step: 5, value: 0, unit: "%" },
+      { key: "color", label: "Colour", type: "color", value: "#9fe6ff" },
+      { key: "flicker", label: "Ghostly shimmer", type: "checkbox", value: true }
+    ],
+    async run(c) {
+      const ids = placedIds().filter(id => data.lights[id].state?.reachable !== false);
+      if (!ids.length) throw new Error("Place some reachable lights on the 3D Room tab first");
+      const snap = snapshot(ids);
+      const G = makeGhost();
+      ghostState.G = G; ghostState.active = true;
+      c.onStop(() => { ghostState.active = false; restore(snap); });
+      const sent = {};
+      let last = performance.now();
+      while (true) {
+        const now = performance.now(), dt = Math.min(0.3, (now - last) / 1000); last = now;
+        const p = c.params;
+        stepGhost(G, dt, p);
+        const lv = ghostLevelsFor(G, p);
+        // send to whichever light is furthest from where it should be
+        let best = null, bestScore = 5;
+        for (const id of ids) {
+          const amb = p.ambient / 100, bri = Math.round((amb + (1 - amb) * (lv[id] || 0)) * 254), on = bri >= 4, s = sent[id];
+          const score = !s ? 999 : s.on !== on ? 300 : on ? Math.abs(s.bri - bri) + (s.color !== p.color ? 50 : 0) : 0;
+          if (score > bestScore) { bestScore = score; best = { id, on, bri }; }
+        }
+        if (best) {
+          c.set(best.id, best.on ? { on: true, bri: best.bri, color: p.color, transitiontime: 3 } : { on: false, transitiontime: 3 });
+          sent[best.id] = { on: best.on, bri: best.bri, color: p.color };
+        }
+        await c.sleep(110);
+      }
+    } },
+  { name: "Candle", desc: "Warm, flickering firelight.", async run(c, ts) {
+      while (true) {
+        ts.forEach(id => {
+          const L = data.lights[id];
+          const s = { bri: Math.round(random(70, 200)), transition: random(100, 300) };
+          if (hasColor(L)) s.color = pick(["#ff7a1a", "#ff8c2e", "#ff6a10", "#ff9a40"]); else if (hasCt(L)) s.ct = 500;
+          c.set(id, s);
+        });
+        await c.sleep(random(150, 400) / speed());
+      } } },
+  { name: "Party", desc: "Random bold colors, jumping around.", async run(c, ts) {
+      ts = colorTargets(ts);
+      while (true) {
+        ts.forEach(id => c.set(id, { color: hslToHex(random(0, 360), 100, 50), bri: 254, transition: 200 }));
+        await c.sleep(700 / speed());
+      } } },
+  { name: "Breathe", desc: "Slow, calm pulsing of brightness.", async run(c, ts) {
+      let up = true;
+      while (true) {
+        const d = 2500 / speed();
+        ts.forEach(id => c.set(id, { bri: up ? 254 : 25, transition: d }));
+        up = !up; await c.sleep(d);
+      } } },
+  { name: "Ocean", desc: "Drifting blues and teals.", async run(c, ts) {
+      ts = colorTargets(ts);
+      while (true) {
+        const d = 3000 / speed();
+        ts.forEach(id => c.set(id, { color: hslToHex(random(180, 235), random(70, 100), 50), bri: Math.round(random(90, 230)), transition: d }));
+        await c.sleep(d);
+      } } },
+  { name: "Police", desc: "Red and blue, swapping sides.", async run(c, ts) {
+      ts = colorTargets(ts); let flip = false;
+      while (true) {
+        ts.forEach((id, i) => c.set(id, { color: (i % 2 === 0) !== flip ? "#ff0000" : "#0030ff", bri: 254, transition: 0 }));
+        flip = !flip; await c.sleep(600 / speed());
+      } } },
+  { name: "Strobe", desc: "Hard on/off flashes. Hue lights can't switch very fast, so targeting fewer lights gives a faster real rate. ⚠ Flashing light can trigger seizures in photosensitive people.",
+    params: [
+      { key: "hz", label: "Frequency", type: "range", min: 0.5, max: 5, step: 0.5, value: 2, unit: " Hz" },
+      { key: "color", label: "Colour", type: "color", value: "#ffffff" },
+      { key: "cycle", label: "Cycle through colours on each flash", type: "checkbox", value: false }
+    ],
+    async run(c, ts) {
+      ts = ts.filter(id => data.lights[id].state?.reachable !== false);
+      if (!ts.length) throw new Error("None of the target lights are reachable");
+      const snap = snapshot(ts);
+      c.onStop(() => restore(snap));
+      let on = false, hue = 0;
+      while (true) {
+        const p = c.params;
+        const half = Math.max(500 / p.hz, ts.length * 100 + 30); // each half-cycle sends one command per light
+        const actual = 500 / half;
+        c.status(actual < p.hz - 0.05 ? `Running at ${actual.toFixed(1)} Hz (max for ${ts.length} light${ts.length > 1 ? "s" : ""})` : `Running at ${actual.toFixed(1)} Hz`);
+        on = !on;
+        if (on) {
+          const col = p.cycle ? hslToHex(hue = (hue + 67) % 360, 100, 50) : p.color;
+          ts.forEach(id => c.set(id, { on: true, color: col, bri: 254, transition: 0 }));
+        } else ts.forEach(id => c.set(id, { on: false, transition: 0 }));
+        await c.sleep(half);
+      }
+    } },
+  { name: "Sunrise", desc: "Deep red to bright daylight. Takes 6 min at 1× (speed changes the duration).", async run(c, ts) {
+      const total = 360000 / speed();
+      ts.forEach(id => c.set(id, { on: true, bri: 1, color: "#ff1a00", ct: 500, transition: 0 }));
+      await c.sleep(1500);
+      ts.forEach(id => c.set(id, { bri: 120, color: "#ff8a1a", ct: 450, transition: total * 0.45 }));
+      await c.sleep(total * 0.45);
+      ts.forEach(id => { const L = data.lights[id]; c.set(id, hasCt(L) ? { bri: 254, ct: 230, transition: total * 0.55 } : { bri: 254, color: "#fff4e0", transition: total * 0.55 }); });
+      await c.sleep(total * 0.55);
+    } },
+  { name: "Identify", desc: "Blinks each target light one by one so you can tell which is which.", async run(c, ts) {
+      for (const id of ts) {
+        toast(`Blinking: ${data.lights[id].name}`);
+        c.set(id, { alert: "select" }); await c.sleep(1500);
+      } } },
+  { name: "Alert", desc: "All targets pulse for 15 seconds.", async run(c, ts) {
+      ts.forEach(id => c.set(id, { alert: "lselect" }));
+      c.onStop(() => ts.forEach(id => setLight(id, { alert: "none" })));
+      await c.sleep(15000);
+    } },
+];
+/* Blackbody (Planckian locus) chromaticity, CIE 1931 xy, 1000-2600 K */
+const PLANCK = [[1000,.6528,.3444],[1100,.6390,.3565],[1200,.6251,.3674],[1300,.6115,.3768],[1400,.5984,.3856],[1500,.5857,.3931],
+  [1600,.5732,.3993],[1700,.5611,.4043],[1800,.5498,.4081],[1900,.5380,.4110],[2000,.5267,.4133],[2200,.5056,.4152],[2400,.4862,.4147],[2600,.4685,.4132]];
+function planckXY(K) {
+  K = clamp(K, 1000, 2600);
+  for (let i = 1; i < PLANCK.length; i++) if (K <= PLANCK[i][0]) {
+    const [k0, x0, y0] = PLANCK[i - 1], [k1, x1, y1] = PLANCK[i], f = (K - k0) / (k1 - k0);
+    return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
+  }
+  return PLANCK[PLANCK.length - 1].slice(1);
+}
+function gauss() { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); }
+// Ornstein-Uhlenbeck step: random walk that drifts back toward 0 (smooth, natural-looking noise)
+function ou(x, theta, sigma, dt) { return x - theta * x * dt + sigma * Math.sqrt(dt) * gauss(); }
+// heat 0..1 -> colour temperature and brightness that rise together, like real flames
+function fireState(id, h, p, transitiontime) {
+  const L = data.lights[id];
+  const K = 1000 + Math.pow(h, 0.9) * 1200;                       // ~1000 K embers .. ~2200 K flare
+  const bri = Math.round(clamp((0.10 + 0.90 * Math.pow(h, 1.4)) * p.bright / 100 * 254, 1, 254));
+  const s = { on: true, bri, transitiontime };
+  if (hasColor(L)) s.xy = clampGamut(planckXY(K), gamutOf(L)).map(v => +v.toFixed(4));
+  else if (hasCt(L)) s.ct = ctRange(L)[1];                       // white-ambiance lights: warmest they can go
+  return s;
+}
+function snapshot(ids) {
+  return ids.map(id => {
+    const st = data.lights[id]?.state || {}, o = { on: !!st.on };
+    if (st.bri != null) o.bri = st.bri;
+    if (st.colormode === "xy" && st.xy) o.xy = [...st.xy];
+    else if (st.colormode === "ct" && st.ct != null) o.ct = st.ct;
+    else if (st.colormode === "hs" && st.hue != null) { o.hue = st.hue; o.sat = st.sat; }
+    return [id, o];
+  });
+}
+function restore(snap) {
+  snap.forEach(([id, o]) => {
+    setLight(id, o.on ? { ...o, transitiontime: 3 } : { on: false });
+  });
+}
+const fxParams = store.get("fxParams", {});
+function paramsOf(fx) {
+  const out = {};
+  for (const p of fx.params || []) out[p.key] = fxParams[fx.name]?.[p.key] ?? p.value;
+  return out;
+}
+function setParam(fx, key, v, src) {
+  (fxParams[fx.name] ||= {})[key] = v; store.set("fxParams", fxParams);
+  // keep every copy of this control in sync (effect card + 3D tab panel)
+  $$(`[data-fx="${CSS.escape(fx.name)}"][data-k="${key}"]`).forEach(el => {
+    if (el === src) return;
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+    if (el.type === "range") el.nextElementSibling.textContent = v + (fx.params.find(p => p.key === key).unit || "");
+  });
+}
+function paramHtml(fx) {
+  const f = esc(fx.name);
+  return (fx.params || []).map(p => {
+    const v = paramsOf(fx)[p.key];
+    if (p.type === "range") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="range" data-fx="${f}" data-k="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"><span class="pval">${v}${p.unit || ""}</span></div>`;
+    if (p.type === "color") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="color" data-fx="${f}" data-k="${p.key}" value="${esc(v)}"><div class="presets">${["#ffffff", ...PRESETS].map(c => `<b style="background:${c}" data-c="${c}"></b>`).join("")}</div></div>`;
+    if (p.type === "checkbox") return `<label class="ctrl"><input type="checkbox" data-fx="${f}" data-k="${p.key}" ${v ? "checked" : ""}> ${esc(p.label)}</label>`;
+    return "";
+  }).join("");
+}
+function bindParams(container, fx) {
+  for (const p of fx.params || []) {
+    const el = $(`[data-k="${p.key}"]`, container);
+    el.addEventListener("input", () => {
+      const v = p.type === "checkbox" ? el.checked : p.type === "range" ? +el.value : el.value;
+      if (p.type === "range") el.nextElementSibling.textContent = v + (p.unit || "");
+      setParam(fx, p.key, v, el);
+    });
+    if (p.type === "color") $$(".presets b", el.parentElement).forEach(b => b.addEventListener("click", () => { el.value = b.dataset.c; setParam(fx, p.key, b.dataset.c, el); }));
+  }
+}
+/* ---------- 3D room ---------- */
+const layout = Object.assign({ room: { w: 5, d: 4, h: 2.6 }, pos: {}, init: false }, store.get("layout", {}));
+const saveLayout = () => store.set("layout", layout);
+const placedIds = () => Object.keys(layout.pos).filter(id => data.lights[id]);
+const V = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]), norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+};
+const clampToRoom = p => [clamp(p[0], 0, layout.room.w), clamp(p[1], 0, layout.room.h), clamp(p[2], 0, layout.room.d)];
+function autoPlace() {
+  if (layout.init || !Object.keys(data.lights).length) return;
+  const ids = Object.keys(data.lights), { w, d } = layout.room;
+  ids.forEach((id, i) => { const a = i / ids.length * Math.PI * 2; layout.pos[id] = [+(w / 2 + Math.cos(a) * w * 0.36).toFixed(2), 1, +(d / 2 + Math.sin(a) * d * 0.36).toFixed(2)]; });
+  layout.init = true; saveLayout();
+}
+
+// ghost simulation (shared by the real effect and the preview)
+const ghostState = { active: false, G: null };
+function makeGhost() { const { w, d, h } = layout.room; return { pos: [w / 2, h * 0.55, d / 2], vel: [0, 0, 0], target: null, t: 0, flick: 0 }; }
+function stepGhost(G, dt, p) {
+  const { w, d, h } = layout.room, m = 0.3;
+  if (!G.target || V.len(V.sub(G.target, G.pos)) < 0.35 || Math.random() < dt * 0.08) {
+    const ids = placedIds();
+    if (ids.length && Math.random() < 0.6) { // drift over to visit a light
+      const q = layout.pos[pick(ids)];
+      G.target = [clamp(q[0] + random(-0.5, 0.5), m, w - m), clamp(q[1] + random(-0.3, 0.4), 0.5, h - m), clamp(q[2] + random(-0.5, 0.5), m, d - m)];
+    } else G.target = [random(m, w - m), random(0.6, Math.max(0.7, h - m)), random(m, d - m)];
+  }
+  const want = V.mul(V.norm(V.sub(G.target, G.pos)), p.speed);
+  G.vel = V.add(G.vel, V.mul(V.sub(want, G.vel), Math.min(1, dt * 1.2)));   // steer -> smooth curved paths
+  G.pos = clampToRoom(V.add(G.pos, V.mul(G.vel, dt)));
+  G.t += dt;
+  G.flick = clamp(ou(G.flick, 2.5, 1.4, dt), -1, 1);
+}
+const ghostPos = G => [G.pos[0], clamp(G.pos[1] + 0.12 * Math.sin(G.t * 1.8), 0.15, layout.room.h), G.pos[2]];
+function ghostLevelsFor(G, p) {
+  const gp = ghostPos(G), out = {};
+  for (const id of placedIds()) {
+    let f = clamp(1 - V.len(V.sub(layout.pos[id], gp)) / p.reach, 0, 1);
+    f = f * f * (3 - 2 * f);
+    if (p.flicker) f *= 0.78 + 0.22 * G.flick;
+    out[id] = clamp(f, 0, 1);
+  }
+  return out;
+}
+
+// camera + projection
+const cam = { yaw: 0.75, pitch: 0.5, dist: 7.5 };
+let C = null;
+function computeCam(W, H) {
+  const { w, d, h } = layout.room, t = [w / 2, h * 0.35, d / 2], cp = Math.cos(cam.pitch);
+  const pos = [t[0] + cam.dist * cp * Math.sin(cam.yaw), t[1] + cam.dist * Math.sin(cam.pitch), t[2] + cam.dist * cp * Math.cos(cam.yaw)];
+  const f = V.norm(V.sub(t, pos)), r = V.norm(V.cross(f, [0, 1, 0])), u = V.cross(r, f);
+  C = { pos, f, r, u, cx: W / 2, cy: H / 2, focal: Math.min(W, H) * 1.05 };
+}
+function project(p) {
+  const v = V.sub(p, C.pos), z = V.dot(v, C.f);
+  if (z < 0.15) return null;
+  return { x: C.cx + V.dot(v, C.r) / z * C.focal, y: C.cy - V.dot(v, C.u) / z * C.focal, z, s: C.focal / z };
+}
+function rayAt(sx, sy) { return V.norm(V.add(C.f, V.add(V.mul(C.r, (sx - C.cx) / C.focal), V.mul(C.u, -(sy - C.cy) / C.focal)))); }
+
+let previewOn = false, previewG = null, previewLevels = {}, hoverId = null, dragging = null;
+const GHOST = () => EFFECTS.find(e => e.name === "Ghost");
+function draw3d() {
+  const cv = $("#room3d"), W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  computeCam(W, H);
+  const { w, d, h } = layout.room;
+  const line = (a, b, style, width = 1) => { const A = project(a), B = project(b); if (!A || !B) return; g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); };
+  const poly = (pts, fill) => { const P = pts.map(project); if (P.some(q => !q)) return; g.fillStyle = fill; g.beginPath(); P.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.closePath(); g.fill(); };
+
+  // the ghost / light glow tints the floor a little
+  poly([[0, 0, 0], [w, 0, 0], [w, 0, d], [0, 0, d]], "#151821");
+  for (let x = 0; x <= w + 1e-6; x += 0.5) line([x, 0, 0], [x, 0, d], "rgba(255,255,255,.05)");
+  for (let z = 0; z <= d + 1e-6; z += 0.5) line([0, 0, z], [w, 0, z], "rgba(255,255,255,.05)");
+  // walls facing away from the camera are drawn faintly filled, so the room reads as a box
+  const walls = [
+    { pts: [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], n: [0, 0, 1] }, { pts: [[0, 0, d], [w, 0, d], [w, h, d], [0, h, d]], n: [0, 0, -1] },
+    { pts: [[0, 0, 0], [0, 0, d], [0, h, d], [0, h, 0]], n: [1, 0, 0] }, { pts: [[w, 0, 0], [w, 0, d], [w, h, d], [w, h, 0]], n: [-1, 0, 0] }];
+  for (const wl of walls) {
+    const c = V.mul(V.add(wl.pts[0], wl.pts[2]), 0.5);
+    if (V.dot(wl.n, V.sub(C.pos, c)) > 0) { poly(wl.pts, "rgba(255,255,255,.025)"); for (let i = 0; i < 4; i++) line(wl.pts[i], wl.pts[(i + 1) % 4], "rgba(255,255,255,.16)"); }
+  }
+  [[0, 0], [w, 0], [w, d], [0, d]].forEach(([x, z], i, a) => { const [x2, z2] = a[(i + 1) % 4]; line([x, 0, z], [x2, 0, z2], "rgba(255,255,255,.22)"); });
+
+  const usePreview = previewOn && !ghostState.active;
+  const ghostColor = paramsOf(GHOST()).color;
+  const items = placedIds().map(id => {
+    const L = data.lights[id], st = L.state || {};
+    let level, col;
+    if (usePreview) { level = previewLevels[id] || 0; col = ghostColor; }
+    else { level = st.on && st.reachable !== false ? (st.bri ?? 254) / 254 : 0; col = lightColor(L); }
+    return { kind: "light", id, p: layout.pos[id], level, col, P: project(layout.pos[id]) };
+  });
+  const G = ghostState.active ? ghostState.G : usePreview ? previewG : null;
+  if (G) items.push({ kind: "ghost", p: ghostPos(G), P: project(ghostPos(G)), G });
+  items.sort((a, b) => (b.P?.z || 0) - (a.P?.z || 0));
+
+  g.textAlign = "center"; g.font = "11px system-ui,sans-serif";
+  for (const it of items) {
+    if (!it.P) continue;
+    const F = project([it.p[0], 0, it.p[2]]);
+    if (F) { g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.ellipse(F.x, F.y, F.s * 0.14, F.s * 0.05, 0, 0, Math.PI * 2); g.fill(); g.setLineDash([3, 4]); g.strokeStyle = "rgba(255,255,255,.14)"; g.beginPath(); g.moveTo(F.x, F.y); g.lineTo(it.P.x, it.P.y); g.stroke(); g.setLineDash([]); }
+    if (it.kind === "light") {
+      const { x, y, s } = it.P;
+      if (it.level > 0.01) {
+        const R = s * (0.25 + it.level * 1.2), gr = g.createRadialGradient(x, y, 0, x, y, R);
+        gr.addColorStop(0, hexA(it.col, 0.65 * it.level + 0.1)); gr.addColorStop(1, hexA(it.col, 0));
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+      }
+      const r = Math.max(5, s * 0.075);
+      g.fillStyle = it.level > 0.01 ? it.col : "#3a3f4d"; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.lineWidth = it.id === hoverId || dragging?.id === it.id ? 2.5 : 1.2; g.strokeStyle = it.id === hoverId || dragging?.id === it.id ? "#fff" : "rgba(255,255,255,.35)"; g.stroke();
+      g.fillStyle = "rgba(233,234,240,.85)"; g.fillText(data.lights[it.id].name, x, y + r + 13);
+      if (dragging?.id === it.id) { g.fillStyle = "#ffb347"; g.fillText(it.p.map(v => v.toFixed(2)).join("  "), x, y - r - 8); }
+    } else drawGhost(g, it.P, it.G, ghostColor);
+  }
+  if (!placedIds().length) { g.fillStyle = "#8a8fa3"; g.font = "14px system-ui"; g.fillText("Tick lights on the right to place them in the room", W / 2, H / 2); }
+}
+function hexA(hex, a) { const [r, g2, b] = parseColor(hex); return `rgba(${r},${g2},${b},${clamp(a, 0, 1)})`; }
+function drawGhost(g, P, G, col) {
+  const { x, y, s } = P, R = s * 0.22, t = G.t;
+  const halo = g.createRadialGradient(x, y, 0, x, y, R * 4);
+  halo.addColorStop(0, hexA(col, 0.4)); halo.addColorStop(1, hexA(col, 0));
+  g.fillStyle = halo; g.beginPath(); g.arc(x, y, R * 4, 0, Math.PI * 2); g.fill();
+  g.save(); g.translate(x, y); g.rotate(clamp(G.vel[0] * 0.25, -0.3, 0.3));
+  g.beginPath(); g.arc(0, -R * 0.2, R, Math.PI, 0);
+  const bottom = R * 1.15, waves = 4;
+  g.lineTo(R, bottom);
+  for (let i = 0; i < waves; i++) {
+    const x0 = R - (i + 0.5) * (2 * R / waves), x1 = R - (i + 1) * (2 * R / waves);
+    g.quadraticCurveTo(x0, bottom - R * 0.35 + Math.sin(t * 6 + i * 1.7) * R * 0.12, x1, bottom + Math.sin(t * 6 + i) * R * 0.06);
+  }
+  g.closePath();
+  g.fillStyle = "rgba(240,248,255,.82)"; g.shadowColor = col; g.shadowBlur = R * 1.2; g.fill(); g.shadowBlur = 0;
+  g.fillStyle = "#1b2030";
+  g.beginPath(); g.ellipse(-R * 0.35, -R * 0.25, R * 0.14, R * 0.2, 0, 0, Math.PI * 2); g.ellipse(R * 0.35, -R * 0.25, R * 0.14, R * 0.2, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(0, R * 0.25, R * 0.12, R * 0.16 + Math.sin(t * 2.3) * R * 0.04, 0, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+
+// placement list
+let placeKey = "";
+function renderPlaceList() {
+  const ids = lightOrder();
+  const key = ids.map(i => i + data.lights[i].name).join(",");
+  const el = $("#placeList");
+  if (key !== placeKey) {
+    placeKey = key;
+    el.innerHTML = ids.map(id => `<div class="prow" data-id="${esc(id)}">
+      <input type="checkbox" class="pl" title="Place in room">
+      <span class="dot2"></span><span class="pn" title="${esc(data.lights[id].name)}">${esc(data.lights[id].name)}</span>
+      <input type="number" step="0.1" class="px" title="X"><input type="number" step="0.1" class="py" title="Y (height)"><input type="number" step="0.1" class="pz" title="Z"></div>`).join("") || `<div class="muted">No lights yet.</div>`;
+    $$(".prow", el).forEach(row => {
+      const id = row.dataset.id;
+      $(".pl", row).addEventListener("change", e => {
+        if (e.target.checked) layout.pos[id] = [layout.room.w / 2, 1, layout.room.d / 2]; else delete layout.pos[id];
+        saveLayout(); updatePlaceList();
+      });
+      ["px", "py", "pz"].forEach((c, k) => $("." + c, row).addEventListener("input", e => {
+        if (!layout.pos[id] || e.target.value === "") return;
+        layout.pos[id][k] = +e.target.value; layout.pos[id] = clampToRoom(layout.pos[id]); saveLayout();
+      }));
+    });
+  }
+  updatePlaceList();
+}
+function updatePlaceList() {
+  $$("#placeList .prow").forEach(row => {
+    const id = row.dataset.id, p = layout.pos[id], L = data.lights[id];
+    $(".pl", row).checked = !!p;
+    $(".dot2", row).style.background = L?.state?.on ? lightColor(L) : "#3a3f4d";
+    ["px", "py", "pz"].forEach((c, k) => { const inp = $("." + c, row); inp.disabled = !p; if (document.activeElement !== inp) inp.value = p ? p[k].toFixed(2) : ""; });
+  });
+}
+
+// mouse: drag lights / orbit / zoom
+function initRoom3d() {
+  const cv = $("#room3d");
+  const hit = (mx, my) => {
+    let best = null, bd = 16;
+    for (const id of placedIds()) { const P = project(layout.pos[id]); if (!P) continue; const dd = Math.hypot(P.x - mx, P.y - my); if (dd < Math.max(bd, P.s * 0.09)) { bd = dd; best = id; } }
+    return best;
+  };
+  let orbit = null;
+  cv.addEventListener("pointerdown", e => {
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const id = hit(mx, my);
+    cv.setPointerCapture(e.pointerId);
+    if (id) {
+      const p = layout.pos[id], P = project(p), ray = rayAt(mx, my);
+      // remember where on the light's horizontal plane we grabbed it, so it doesn't jump
+      const t = (p[1] - C.pos[1]) / ray[1], hitPt = V.add(C.pos, V.mul(ray, t));
+      dragging = { id, startY: my, startH: p[1], z: P.z, off: [p[0] - hitPt[0], p[2] - hitPt[2]], vertical: e.shiftKey || $("#heightMode").checked };
+      cv.classList.add("drag");
+    } else orbit = { x: e.clientX, y: e.clientY };
+  });
+  cv.addEventListener("pointermove", e => {
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (dragging) {
+      const p = layout.pos[dragging.id];
+      const wantVertical = e.shiftKey || $("#heightMode").checked;
+      if (wantVertical !== dragging.vertical) { // switched mode mid-drag: re-anchor
+        const ray = rayAt(mx, my), t = (p[1] - C.pos[1]) / ray[1], hp = V.add(C.pos, V.mul(ray, t));
+        Object.assign(dragging, { vertical: wantVertical, startY: my, startH: p[1], z: project(p)?.z || dragging.z, off: [p[0] - hp[0], p[2] - hp[2]] });
+      }
+      if (dragging.vertical) p[1] = dragging.startH - (my - dragging.startY) * dragging.z / C.focal;
+      else {
+        const ray = rayAt(mx, my);
+        if (Math.abs(ray[1]) > 1e-3) { const t = (p[1] - C.pos[1]) / ray[1]; if (t > 0) { const hp = V.add(C.pos, V.mul(ray, t)); p[0] = hp[0] + dragging.off[0]; p[2] = hp[2] + dragging.off[1]; } }
+      }
+      layout.pos[dragging.id] = clampToRoom(p).map(v => Math.round(v * 100) / 100);
+      updatePlaceList();
+    } else if (orbit) {
+      cam.yaw -= (e.clientX - orbit.x) * 0.008;
+      cam.pitch = clamp(cam.pitch + (e.clientY - orbit.y) * 0.006, 0.05, 1.45);
+      orbit = { x: e.clientX, y: e.clientY };
+    } else {
+      hoverId = hit(mx, my);
+      cv.classList.toggle("hover", !!hoverId);
+    }
+  });
+  const end = () => { if (dragging) saveLayout(); dragging = null; orbit = null; cv.classList.remove("drag"); };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  cv.addEventListener("wheel", e => { e.preventDefault(); cam.dist = clamp(cam.dist * Math.pow(1.1, Math.sign(e.deltaY)), 3, 40); }, { passive: false });
+
+  const dims = [["roomW", "w"], ["roomD", "d"], ["roomH", "h"]];
+  dims.forEach(([el, k]) => { $("#" + el).value = layout.room[k]; $("#" + el).addEventListener("input", e => {
+    const v = +e.target.value; if (!(v >= 1)) return;
+    layout.room[k] = Math.min(v, 30);
+    for (const id of Object.keys(layout.pos)) layout.pos[id] = clampToRoom(layout.pos[id]);
+    saveLayout(); updatePlaceList();
+  }); });
+  $("#ghostParams").innerHTML = paramHtml(GHOST());
+  bindParams($("#ghostParams"), GHOST());
+  $("#zoomIn").addEventListener("click", () => cam.dist = clamp(cam.dist / 1.2, 3, 40));
+  $("#zoomOut").addEventListener("click", () => cam.dist = clamp(cam.dist * 1.2, 3, 40));
+  $("#ghostStart").addEventListener("click", () => $('#fxGrid .fx[data-name="Ghost"] button').click());
+  $("#ghostPreview").addEventListener("change", e => { previewOn = e.target.checked; previewG = makeGhost(); previewLevels = {}; });
+}
+let rafOn = false, lastFrame = 0;
+function frame(ts) {
+  if (!$("#tab-room3d").classList.contains("active")) { rafOn = false; return; }
+  const dt = Math.min(0.1, lastFrame ? (ts - lastFrame) / 1000 : 0); lastFrame = ts;
+  if (previewOn && !ghostState.active) { stepGhost(previewG, dt, paramsOf(GHOST())); previewLevels = ghostLevelsFor(previewG, paramsOf(GHOST())); }
+  draw3d();
+  requestAnimationFrame(frame);
+}
+function show3d() {
+  autoPlace(); renderPlaceList();
+  if (!rafOn) { rafOn = true; lastFrame = 0; requestAnimationFrame(frame); }
+}
+function random(a, b) { return a + Math.random() * (b - a); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+let log = null;
+
+function renderEffects() {
+  $("#fxGrid").innerHTML = EFFECTS.map(fx => `<div class="card fx" data-name="${esc(fx.name)}">
+    <div class="fxname">${esc(fx.name)}</div><div class="desc">${esc(fx.desc)}</div>
+    ${paramHtml(fx)}<div class="fxstatus"></div>
+    <div><button class="primary">Start</button></div></div>`).join("");
+  $$("#fxGrid .fx").forEach((card, i) => bindParams(card, EFFECTS[i]));
+  $$("#fxGrid .fx").forEach((card, i) => $("button", card).addEventListener("click", () => {
+    const fx = EFFECTS[i];
+    if (current && current.name === fx.name) return stopCurrent();
+    const ts = fx.name === "Ghost" ? [] : targets();
+    if (!ts.length && fx.name !== "Ghost") return toast("No lights to target");
+    const statusEl = fx.name === "Ghost" ? { set textContent(t) { $$('.fx[data-name="Ghost"] .fxstatus').forEach(e => e.textContent = t); } } : $(".fxstatus", card);
+    statusEl.textContent = "";
+    startRun(fx.name, ctx => fx.run({
+      sleep: ctx.sleep,
+      set: (id, s) => { ctx.check(); setLight(id, s); },
+      onStop: fn => ctx.cleanups.push(fn),
+      get params() { return paramsOf(fx); },
+      status: t => { if (!ctx.stopped) statusEl.textContent = t; }
+    }, ts));
+    ctxCleanupStatus(statusEl);
+  }));
+}
+
+/* ---------- Scripts ---------- */
+const EXAMPLES = {
+  "Example: rotating colors": `// Ctrl+Enter to run, Esc to stop.
+// Every color light gets its own hue, and the whole palette slowly rotates.
+const ls = lights().filter(l => l.color && l.reachable);
+log('Animating', ls.map(l => l.name).join(', '));
+let t = 0;
+while (true) {
+  ls.forEach((l, i) => set(l.id, { color: hsl(t + i * 360 / ls.length, 100, 50), transition: 900 }));
+  t += 20;
+  await sleep(1000);
+}`,
+  "Example: heartbeat": `// Double-pulse in red on the selected lights (or all, if none selected)
+const t = lights().filter(l => l.reachable).map(l => l.id);
+set(t, { color: 'red', brightness: 10, transition: 0 });
+while (true) {
+  set(t, { brightness: 100, transition: 100 }); await sleep(150);
+  set(t, { brightness: 20,  transition: 200 }); await sleep(250);
+  set(t, { brightness: 80,  transition: 100 }); await sleep(150);
+  set(t, { brightness: 10,  transition: 500 }); await sleep(1100);
+}`,
+  "Example: wind down for bed": `// Fades everything to a dim, very warm glow over 20 minutes, then off.
+const minutes = 20;
+set('all', { kelvin: 2200, color: '#ff8a30', brightness: 30, transition: 3000 });
+await sleep(4000);
+set('all', { brightness: 3, transition: minutes * 60 * 1000 });
+log('Fading for', minutes, 'minutes…');
+await sleep(minutes * 60 * 1000);
+set('all', { on: false, transition: 5000 });
+log('Good night!');`,
+  "Example: explore the bridge": `// Peek at what's on the bridge
+log('Lights:');
+for (const l of lights()) log(' ', l.id, l.name, '|', l.room || '-', '| on:', l.on, '| color:', l.color);
+log('Rooms:', rooms().map(r => r.name).join(', '));
+const sensors = await api('GET', '/sensors');
+log('Sensors:', Object.values(sensors).map(s => s.name + ' (' + s.type + ')').join(', '));`
+};
+let scripts = store.get("scripts", null);
+if (!scripts) scripts = { "My script": EXAMPLES["Example: rotating colors"] };
+let currentScript = store.get("currentScript", Object.keys(scripts)[0]);
+function renderScriptPick() {
+  const sel = $("#scriptPick");
+  const mine = Object.keys(scripts).sort();
+  sel.innerHTML = `<optgroup label="My scripts">${mine.map(n => `<option value="m:${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>
+    <optgroup label="Examples">${Object.keys(EXAMPLES).map(n => `<option value="e:${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>`;
+  sel.value = (scripts[currentScript] != null ? "m:" : "e:") + currentScript;
+}
+function loadScript(val) {
+  const [kind, ...rest] = val.split(":"); const n = rest.join(":");
+  currentScript = n;
+  $("#code").value = kind === "m" ? scripts[n] : EXAMPLES[n];
+  store.set("currentScript", n);
+}
+function saveScripts() { store.set("scripts", scripts); }
+$("#scriptPick").addEventListener("change", e => loadScript(e.target.value));
+$("#scriptSave").addEventListener("click", () => {
+  if (scripts[currentScript] == null) return $("#scriptSaveAs").click();
+  scripts[currentScript] = $("#code").value; saveScripts(); toastOk("Saved");
+});
+$("#scriptSaveAs").addEventListener("click", () => {
+  const n = prompt("Script name:", scripts[currentScript] != null ? currentScript + " copy" : currentScript.replace(/^Example: /, ""));
+  if (!n) return;
+  scripts[n] = $("#code").value; currentScript = n; saveScripts(); store.set("currentScript", n); renderScriptPick();
+});
+$("#scriptDelete").addEventListener("click", () => {
+  if (scripts[currentScript] == null) return toast("Examples can't be deleted");
+  if (!confirm(`Delete "${currentScript}"?`)) return;
+  delete scripts[currentScript];
+  if (!Object.keys(scripts).length) scripts["My script"] = "";
+  currentScript = Object.keys(scripts)[0]; saveScripts(); renderScriptPick(); loadScript("m:" + currentScript);
+});
+function toastOk(m) { const t = $("#toast"); t.style.background = "#13281d"; t.style.borderColor = "#2b5a3e"; t.style.color = "#bdf5d4"; toast(m); setTimeout(() => t.removeAttribute("style"), 4200); }
+// autosave user scripts as you type
+let autosaveT;
+$("#code").addEventListener("input", () => {
+  if (scripts[currentScript] == null) return;
+  clearTimeout(autosaveT); autosaveT = setTimeout(() => { scripts[currentScript] = $("#code").value; saveScripts(); }, 600);
+});
+$("#code").addEventListener("keydown", e => {
+  if (e.key === "Tab") { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText("  ", s, t.selectionEnd, "end"); }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runScript(); }
+});
+
+function slog(cls, args) {
+  const out = $("#scriptLog");
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = args.map(a => typeof a === "string" ? a : (() => { try { return JSON.stringify(a); } catch { return String(a); } })()).join(" ");
+  out.appendChild(line);
+  while (out.childNodes.length > 500) out.firstChild.remove();
+  out.scrollTop = out.scrollHeight;
+}
+function runScript() {
+  const code = $("#code").value;
+  $("#scriptLog").innerHTML = "";
+  const name = "Script: " + currentScript.replace(/^Example: /, "");
+  startRun(name, async ctx => {
+    const lib = {
+      lights: () => Object.entries(data.lights).map(([id, L]) => ({
+        id, name: L.name, room: roomOf(id), type: L.type, on: !!L.state?.on, bri: L.state?.bri,
+        color: hasColor(L), ct: hasCt(L), reachable: L.state?.reachable !== false, raw: L
+      })),
+      rooms: () => Object.entries(data.groups).map(([id, G]) => ({ id, name: G.name, type: G.type, lights: G.lights || [] })),
+      set: (t, s = {}) => { ctx.check(); const ids = resolveLights(t); if (!ids.length) slog("err", [`set(): no light matches ${JSON.stringify(t)}`]); ids.forEach(id => setLight(id, s)); },
+      room: (t, s = {}) => { ctx.check(); const g = resolveGroup(t); if (g == null) return slog("err", [`room(): no room matches ${JSON.stringify(t)}`]); setGroup(g, s); },
+      scene: n => {
+        ctx.check();
+        const e = Object.entries(data.scenes).find(([id, s]) => id === n || s.name.toLowerCase() === String(n).toLowerCase());
+        if (!e) return slog("err", [`scene(): no scene named ${JSON.stringify(n)}`]); activateScene(e[0]);
+      },
+      sleep: ctx.sleep,
+      hsl: hslToHex, rgb: (r, g, b) => toHex(r, g, b), random, pick,
+      log: (...a) => slog("", a),
+      api: async (m, p, b) => { ctx.check(); return api(m, p, b); },
+      refresh: async () => { ctx.check(); await refresh(); },
+      onStop: fn => ctx.cleanups.push(fn)
+    };
+    const AsyncFunction = (async () => {}).constructor;
+    const fn = new AsyncFunction(...Object.keys(lib), code);
+    await fn(...Object.values(lib));
+    slog("muted", ["✓ finished"]);
+  }, e => slog("err", ["✗ " + (e && e.stack ? e.stack.split("\n").slice(0, 2).join("\n") : e)]));
+}
+$("#runScript").addEventListener("click", runScript);
+$("#stopScript").addEventListener("click", stopCurrent);
+
+/* ---------- API tab ---------- */
+$("#apiSend").addEventListener("click", async () => {
+  const m = $("#apiMethod").value, p = $("#apiPath").value.trim() || "/";
+  let body;
+  if (m !== "GET" && m !== "DELETE") {
+    const raw = $("#apiBody").value.trim();
+    if (raw) { try { body = JSON.parse(raw); } catch (e) { $("#apiOut").textContent = "Body is not valid JSON: " + e.message; return; } }
+  }
+  $("#apiOut").textContent = "…";
+  try { $("#apiOut").textContent = JSON.stringify(await api(m, p.startsWith("/") ? p : "/" + p, body), null, 2); if (m !== "GET") setTimeout(refresh, 500); }
+  catch (e) { $("#apiOut").textContent = "Error: " + e.message; }
+});
+$$("[data-q]").forEach(b => b.addEventListener("click", () => { $("#apiMethod").value = "GET"; $("#apiPath").value = b.dataset.q; $("#apiSend").click(); }));
+$("#apiPath").addEventListener("keydown", e => { if (e.key === "Enter") $("#apiSend").click(); });
+
+/* ---------- setup / pairing ---------- */
+const DEFAULT_IP = "192.168.178.111";
+function openSetup(msg) {
+  $("#overlay").classList.add("show");
+  $("#ipInput").value = cfg?.ip || DEFAULT_IP;
+  setMsg(msg || "", msg ? "err" : "");
+  updateCertHelp();
+  if (!candidates.length) discover(true);
+}
+function setMsg(t, cls) { const m = $("#pairMsg"); m.textContent = t; m.className = "msg " + (cls || ""); }
+function updateCertHelp() {
+  if (SCHEME !== "https") return;
+  const ip = cleanIp($("#ipInput").value) || DEFAULT_IP;
+  $("#certHelp").style.display = "block";
+  $("#certLink").href = `https://${ip}/api/config`;
+}
+async function fetchJson(url, opts = {}, timeout = 3000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
+  try { return await (await fetch(url, { ...opts, signal: ctl.signal })).json(); } finally { clearTimeout(t); }
+}
+const cleanIp = v => v.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+/* Discovery: ask Philips' cloud for bridges on this network, then probe each one locally. */
+let candidates = []; // [{ip, id, name, reachable}]
+function renderCandidates() {
+  const typed = cleanIp($("#ipInput").value);
+  $("#bridgeList").innerHTML = candidates.length > 1 || (candidates.length && typed) ? [
+    `<span class="chip ${typed ? "" : "on"}" data-ip="">Auto-detect</span>`,
+    ...candidates.map(c => `<span class="chip ${typed === c.ip ? "on" : ""}" data-ip="${esc(c.ip)}" style="${c.reachable === false ? "opacity:.45" : ""}">${esc(c.name || "Bridge")} <span class="muted">${esc(c.ip)}${c.ip === cfg?.ip ? " · current" : ""}</span></span>`)
+  ].join("") : "";
+  $$("#bridgeList .chip").forEach(ch => ch.addEventListener("click", () => { $("#ipInput").value = ch.dataset.ip; renderCandidates(); updateCertHelp(); }));
+}
+$("#ipInput").addEventListener("input", () => { renderCandidates(); updateCertHelp(); });
+async function discover(quiet) {
+  if (!quiet) setMsg("Looking for bridges…");
+  let list = [];
+  try { list = await fetchJson("https://discovery.meethue.com/", {}, 6000); } catch {}
+  if (!Array.isArray(list) || !list.length) {
+    if (!quiet) setMsg("Couldn't discover bridges automatically (the lookup is sometimes rate-limited). Type the IP instead, or try again in a minute.", "err");
+    return [];
+  }
+  candidates = list.map(b => ({ ip: b.internalipaddress, id: String(b.id || "").toLowerCase(), name: null, reachable: undefined }));
+  renderCandidates();
+  await Promise.all(candidates.map(async c => {
+    try { const r = await fetchJson(`${SCHEME}://${c.ip}/api/config`); c.name = r.name; c.reachable = true; if (r.bridgeid) c.id = r.bridgeid.toLowerCase(); }
+    catch { c.reachable = false; }
+    renderCandidates();
+  }));
+  const n = candidates.filter(c => c.reachable).length;
+  if (!quiet) {
+    if (!n) setMsg(`Found ${candidates.length} bridge(s), but none answered. Are you on the same network? If Chrome asked about local network access, allow it and search again.`, "err");
+    else if (n === 1) setMsg("Found your bridge. Press its button, then click Pair.", "ok");
+    else setMsg(`Found ${n} bridges. Press the button on yours and click Pair, and the app will work out which one it is.`, "ok");
+  }
+  return candidates;
+}
+$("#findBtn").addEventListener("click", () => { candidates = []; discover(); });
+
+async function tryPair(ip) {
+  try {
+    const r = await fetchJson(`${SCHEME}://${ip}/api`, { method: "POST", body: JSON.stringify({ devicetype: "hue_playground#browser" }) });
+    if (r?.[0]?.success?.username) return { ip, user: r[0].success.username };
+    const err = r?.[0]?.error;
+    if (err && err.type !== 101) return { ip, fatal: err.description };
+    return { ip, waiting: true };
+  } catch { return { ip, fatal: "unreachable" }; }
+}
+let pairing = false;
+$("#pairBtn").addEventListener("click", async () => {
+  if (pairing) return;
+  pairing = true;
+  try {
+    const typed = cleanIp($("#ipInput").value);
+    let ips;
+    if (typed) ips = [typed];
+    else {
+      if (!candidates.length) await discover(true);
+      ips = candidates.filter(c => c.reachable !== false).map(c => c.ip);
+      if (!ips.length) { setMsg("No bridges found to pair with. Type the IP manually.", "err"); return; }
+    }
+    const end = Date.now() + 30000;
+    while (Date.now() < end) {
+      const left = Math.ceil((end - Date.now()) / 1000);
+      setMsg(ips.length > 1 ? `Press the button on your bridge… watching ${ips.length} bridges (${left}s)` : `Waiting for the link button on ${ips[0]}… ${left}s`);
+      const results = await Promise.all(ips.map(tryPair));
+      const win = results.find(r => r.user);
+      if (win) {
+        let id = candidates.find(c => c.ip === win.ip)?.id || "";
+        try { const conf = await fetchJson(`${SCHEME}://${win.ip}/api/config`); if (conf.bridgeid) id = conf.bridgeid.toLowerCase(); } catch {}
+        cfg = { ip: win.ip, user: win.user, id }; store.set("cfg", cfg);
+        const name = candidates.find(c => c.ip === win.ip)?.name;
+        setMsg(`Paired with ${name ? name + " (" + win.ip + ")" : win.ip}! 🎉`, "ok");
+        setTimeout(() => $("#overlay").classList.remove("show"), 1200);
+        refresh(); return;
+      }
+      if (results.every(r => r.fatal)) {
+        const certHint = SCHEME === "https" ? " If you haven't yet, use the 'open the bridge' link above and accept the certificate warning, then try again." : "";
+        setMsg((ips.length === 1 ? (results[0].fatal === "unreachable" ? `Can't reach ${ips[0]}. Check that you're on your home Wi-Fi.` : results[0].fatal) : "None of the bridges answered.") + certHint, "err");
+        return;
+      }
+      ips = results.filter(r => !r.fatal).map(r => r.ip);
+      await wait(1500);
+    }
+    setMsg("Timed out. Press the round button on the bridge, then click Pair again.", "err");
+  } finally { pairing = false; }
+});
+
+/* If the bridge's IP changes (router reassigns it), find it again by its ID. */
+let lastRelocate = 0;
+async function relocateBridge() {
+  if (!cfg?.id || Date.now() - lastRelocate < 60000) return false;
+  lastRelocate = Date.now();
+  candidates = [];
+  await discover(true);
+  const found = candidates.find(c => c.id === cfg.id && c.reachable && c.ip !== cfg.ip);
+  if (!found) return false;
+  cfg.ip = found.ip; store.set("cfg", cfg);
+  toastOk(`Bridge moved to ${found.ip}. Reconnected.`);
+  return true;
+}
+$("#closeOverlay").addEventListener("click", () => $("#overlay").classList.remove("show"));
+$("#forgetBtn").addEventListener("click", () => { cfg = null; store.set("cfg", null); setStatus("", "Not connected"); setMsg("Forgotten. Pair again to reconnect."); });
+$("#bridgeBtn").addEventListener("click", () => openSetup());
+
+/* ---------- header + global ---------- */
+$("#allOff").addEventListener("click", () => { stopCurrent(); queue.clear(); setGroup("0", { on: false }); setTimeout(refresh, 1200); });
+$("#allOn").addEventListener("click", () => { setGroup("0", { on: true }); setTimeout(refresh, 1200); });
+$("#refreshBtn").addEventListener("click", refresh);
+$("#stopBtn").addEventListener("click", stopCurrent);
+$("#selAll").addEventListener("click", () => { selected = new Set(Object.keys(data.lights)); store.set("selected", [...selected]); renderLights(); });
+$("#selNone").addEventListener("click", () => { selected.clear(); store.set("selected", []); renderLights(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if ($("#overlay").classList.contains("show")) $("#overlay").classList.remove("show"); else stopCurrent(); } });
+$$("#tabs button").forEach(b => b.addEventListener("click", () => {
+  $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  $$("main section").forEach(s => s.classList.toggle("active", s.id === "tab-" + b.dataset.tab));
+  store.set("tab", b.dataset.tab);
+  if (b.dataset.tab === "room3d") show3d();
+}));
+
+renderEffects();
+initRoom3d();
+renderScriptPick();
+const savedTab = store.get("tab", "lights");
+$(`#tabs button[data-tab="${savedTab}"]`)?.click();
+loadScript($("#scriptPick").value);
+if (cfg) { setStatus("", "Connecting…"); refresh(); } else openSetup();
+// keep in sync with other apps / switches, but not while an effect is hammering the lights
+setInterval(() => { if (cfg && !document.hidden && !current && !queue.size) refresh(); }, 5000);
+</script>
+</body>
+</html>
