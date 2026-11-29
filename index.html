@@ -91,7 +91,7 @@ h2:first-child{margin-top:4px}
 .room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
 @media (max-width:1000px){.room3d-wrap{grid-template-columns:1fr}}
 @media (max-width:600px){
-  header{padding:10px 12px;gap:8px}header .status{order:5;width:100%}
+  header{padding:10px 12px;gap:8px;position:static}header .status{order:5;width:100%}
   nav{padding:6px 8px 0;overflow-x:auto;flex-wrap:nowrap}nav button{padding:8px 11px;flex:none}
   main{padding:12px 10px 60px}.grid{grid-template-columns:1fr}
   #room3d{height:420px}.editor .help{font-size:12px}
@@ -324,8 +324,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "1.6";
+const APP_VERSION = "1.7";
 const CHANGELOG = [
+  { v: "1.7", date: "29 Nov 2026", items: ["Sound reactive: new colour mode \"By voice pitch\". It detects the speaker's voice pitch and spreads the full colour range over the human voice range, so different people get different colours.", "Adjustable voice range (default 85–350 Hz), with a live colour scale showing where the current voice lands.", "On phones, the top bar now scrolls away instead of covering a third of the screen."] },
   { v: "1.6", date: "29 Nov 2026", items: ["This \"What's new\" window: it appears once after each update.", "The app now notices when a newer version is online and offers a Reload button.", "Tap the version number in the top bar to see this list again."] },
   { v: "1.5", date: "29 Nov 2026", items: ["New Sound reactive effect: lights react to your microphone (voices, music).", "Adjustable sensitivity, fade-out and minimum light.", "Colour can follow the sound's pitch (bass = red … treble = violet), or use a fixed colour.", "Equaliser mode: each light follows its own frequency band."] },
   { v: "1.4", date: "29 Nov 2026", items: ["Works on iPhone via the GitHub Pages link (HTTPS connection to the bridge).", "Phone-friendly layout; touch controls in the 3D room (Drag sets height, ＋/－ zoom)."] },
@@ -827,7 +828,9 @@ const EFFECTS = [
       { key: "sens", label: "Sensitivity", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
       { key: "decay", label: "Fade-out", type: "range", min: 0.1, max: 1.5, step: 0.05, value: 0.35, unit: " s" },
       { key: "floor", label: "Min light", type: "range", min: 0, max: 50, step: 5, value: 5, unit: "%" },
-      { key: "freqColor", label: "Colour follows frequency (bass = red … treble = violet)", type: "checkbox", value: true },
+      { key: "colorMode", label: "Colour", type: "select", value: "freq", options: [["freq", "By sound frequency (bass red → treble violet)"], ["voice", "By voice pitch (different people, different colours)"], ["fixed", "Fixed colour"]] },
+      { key: "voiceLo", label: "Voice low", type: "range", min: 50, max: 200, step: 5, value: 85, unit: " Hz" },
+      { key: "voiceHi", label: "Voice high", type: "range", min: 150, max: 1000, step: 10, value: 350, unit: " Hz" },
       { key: "color", label: "Fixed colour", type: "color", value: "#ff3cc8" },
       { key: "split", label: "Split frequency bands across lights (equaliser)", type: "checkbox", value: false }
     ],
@@ -855,6 +858,8 @@ const EFFECTS = [
       // per-channel state: env (0..1 output), peak (AGC reference in dB), hue
       const mk = () => ({ env: 0, peak: -50, hue: 0 });
       let main = mk(), bands = [], lastSplit = null;
+      const f0Hist = []; let voiceF0 = null, voiceHue = 0;
+      const voiceHueOf = (f, p) => { const lo = Math.min(p.voiceLo, p.voiceHi - 20), hi = Math.max(p.voiceHi, lo + 20); return clamp(Math.log(f / lo) / Math.log(hi / lo), 0, 1) * 300; };
       const sent = {};
       let last = performance.now(), lastViz = 0;
       const level = (ch, dB, p, dt) => {
@@ -878,6 +883,12 @@ const EFFECTS = [
         const centroid = den > 0 ? num / den : 200;
         level(main, dB, p, dt);
         if (main.env > 0.05) main.hue += (hueOf(centroid) - main.hue) * clamp(dt / 0.25, 0, 1);
+        if (p.colorMode === "voice") {
+          // fundamental pitch of the voice; median of recent detections avoids octave jumps
+          const det = dB > -60 ? detectPitch(timeBuf, ac.sampleRate, 55, 1100) : null;
+          if (det && det.clarity > 0.82) { f0Hist.push(det.f); if (f0Hist.length > 11) f0Hist.shift(); voiceF0 = [...f0Hist].sort((a, b) => a - b)[f0Hist.length >> 1]; }
+          if (voiceF0) voiceHue += (voiceHueOf(voiceF0, p) - voiceHue) * clamp(dt / 0.35, 0, 1); // holds the last voice's colour between words
+        }
 
         if (p.split !== lastSplit) { bands = ts.map(mk); lastSplit = p.split; }
         const edges = bandEdges(ts.length);
@@ -888,7 +899,7 @@ const EFFECTS = [
         ts.forEach((id, i) => {
           const ch = p.split ? bands[i] : main, L = data.lights[id];
           const fl = p.floor / 100, bri = Math.round(clamp((fl + (1 - fl) * ch.env) * 254, 1, 254));
-          const col = p.freqColor ? hslToHex(ch.hue, 100, 50) : p.color;
+          const col = p.colorMode === "voice" ? hslToHex(voiceHue, 100, 50) : p.colorMode === "fixed" ? p.color : hslToHex(ch.hue, 100, 50);
           const xy = hasColor(L) ? (() => { const [r, g, b] = parseColor(col); return rgbToXy(r, g, b, gamutOf(L)); })() : null;
           const s = sent[id];
           const score = !s ? 999 : Math.abs(s.bri - bri) + (xy && s.xy ? Math.hypot(xy[0] - s.xy[0], xy[1] - s.xy[1]) * 500 : 0);
@@ -899,8 +910,10 @@ const EFFECTS = [
           if (best.xy) st.xy = best.xy;
           c.set(best.id, st); sent[best.id] = { bri: best.bri, xy: best.xy };
         }
-        if (now - lastViz > 33) { lastViz = now; drawSoundViz(c.viz, freq, hzPerBin, p, main, bands, edges, hueOf); }
-        c.status(dB < -85 ? "Listening… (very quiet)" : `Listening · loudness ${Math.round(main.env * 100)}% · pitch ≈ ${Math.round(centroid)} Hz`);
+        if (now - lastViz > 33) { lastViz = now; drawSoundViz(c.viz, freq, hzPerBin, p, main, bands, edges, hueOf, { f0: voiceF0, hue: voiceHue, hueOf: f => voiceHueOf(f, p) }); }
+        c.status(dB < -85 ? "Listening… (very quiet)" : p.colorMode === "voice"
+          ? `Listening · loudness ${Math.round(main.env * 100)}% · voice pitch ${voiceF0 ? "≈ " + Math.round(voiceF0) + " Hz" : "– (no voice yet)"}`
+          : `Listening · loudness ${Math.round(main.env * 100)}% · sound centre ≈ ${Math.round(centroid)} Hz`);
         await c.sleep(50);
       }
     } },
@@ -1130,13 +1143,14 @@ function paramHtml(fx) {
     if (p.type === "range") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="range" data-fx="${f}" data-k="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"><span class="pval">${v}${p.unit || ""}</span></div>`;
     if (p.type === "color") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="color" data-fx="${f}" data-k="${p.key}" value="${esc(v)}"><div class="presets">${["#ffffff", ...PRESETS].map(c => `<b style="background:${c}" data-c="${c}"></b>`).join("")}</div></div>`;
     if (p.type === "checkbox") return `<label class="ctrl"><input type="checkbox" data-fx="${f}" data-k="${p.key}" ${v ? "checked" : ""}> ${esc(p.label)}</label>`;
+    if (p.type === "select") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><select data-fx="${f}" data-k="${p.key}" style="flex:1;min-width:0">${p.options.map(([val, lab]) => `<option value="${esc(val)}" ${val === v ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select></div>`;
     return "";
   }).join("");
 }
 function bindParams(container, fx) {
   for (const p of fx.params || []) {
     const el = $(`[data-k="${p.key}"]`, container);
-    el.addEventListener("input", () => {
+    el.addEventListener(p.type === "select" ? "change" : "input", () => {
       const v = p.type === "checkbox" ? el.checked : p.type === "range" ? +el.value : el.value;
       if (p.type === "range") el.nextElementSibling.textContent = v + (p.unit || "");
       setParam(fx, p.key, v, el);
@@ -1402,7 +1416,31 @@ function show3d() {
   autoPlace(); renderPlaceList();
   if (!rafOn) { rafOn = true; lastFrame = 0; requestAnimationFrame(frame); }
 }
-function drawSoundViz(cv, freq, hzPerBin, p, main, bands, edges, hueOf) {
+// Fundamental-frequency detection (normalised autocorrelation / McLeod pitch method)
+function detectPitch(buf, sr, fmin, fmax) {
+  const minLag = Math.floor(sr / fmax), maxLag = Math.min(Math.ceil(sr / fmin), buf.length >> 1), N = buf.length - maxLag;
+  const nsdf = new Float32Array(maxLag + 1);
+  for (let tau = minLag; tau <= maxLag; tau++) {
+    let r = 0, m = 0;
+    for (let i = 0; i < N; i++) { const a = buf[i], b = buf[i + tau]; r += a * b; m += a * a + b * b; }
+    nsdf[tau] = m > 0 ? 2 * r / m : 0;
+  }
+  // collect the highest peak of each positive region, then take the first one close to the overall best
+  const peaks = []; let inPos = false, best = -1, bestTau = 0;
+  for (let tau = minLag + 1; tau < maxLag; tau++) {
+    if (nsdf[tau] > 0 && nsdf[tau - 1] <= 0) { inPos = true; best = -1; }
+    if (inPos && nsdf[tau] > best && nsdf[tau] >= nsdf[tau - 1] && nsdf[tau] >= nsdf[tau + 1]) { best = nsdf[tau]; bestTau = tau; }
+    if (inPos && nsdf[tau] <= 0 && nsdf[tau - 1] > 0) { inPos = false; if (best > 0) peaks.push([bestTau, best]); }
+  }
+  if (inPos && best > 0) peaks.push([bestTau, best]);
+  if (!peaks.length) return null;
+  const top = Math.max(...peaks.map(q => q[1]));
+  const [t, v] = peaks.find(q => q[1] >= 0.9 * top);
+  const a = nsdf[t - 1], b = nsdf[t], c = nsdf[t + 1], d = a - 2 * b + c;
+  const shift = d ? 0.5 * (a - c) / d : 0;
+  return { f: sr / (t + shift), clarity: v };
+}
+function drawSoundViz(cv, freq, hzPerBin, p, main, bands, edges, hueOf, voice) {
   if (!cv) return;
   const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
@@ -1412,7 +1450,7 @@ function drawSoundViz(cv, freq, hzPerBin, p, main, bands, edges, hueOf) {
     const f0 = Math.exp(lo + (hi - lo) * k / N), f1 = Math.exp(lo + (hi - lo) * (k + 1) / N);
     let m = -120; for (let i = Math.floor(f0 / hzPerBin); i <= Math.ceil(f1 / hzPerBin) && i < freq.length; i++) m = Math.max(m, freq[i]);
     const h = clamp((m + 95) / 70, 0, 1) * (H - 4);
-    g.fillStyle = p.freqColor ? hslToHex(hueOf(Math.sqrt(f0 * f1)), 95, 55) : p.color;
+    g.fillStyle = p.colorMode === "freq" ? hslToHex(hueOf(Math.sqrt(f0 * f1)), 95, 55) : p.colorMode === "voice" ? "#59607a" : p.color;
     g.globalAlpha = 0.85; g.fillRect(k * bw + 1, H - h, Math.max(1, bw - 2), h);
   }
   g.globalAlpha = 1;
@@ -1424,7 +1462,19 @@ function drawSoundViz(cv, freq, hzPerBin, p, main, bands, edges, hueOf) {
   // output level meter (what the lights get)
   const lv = main.env;
   g.fillStyle = "#2b2f3b"; g.fillRect(W - meterW, 0, meterW, H);
-  g.fillStyle = p.freqColor ? hslToHex(main.hue, 100, 55) : p.color; g.fillRect(W - meterW, H - lv * H, meterW, lv * H);
+  g.fillStyle = p.colorMode === "freq" ? hslToHex(main.hue, 100, 55) : p.colorMode === "voice" ? hslToHex(voice.hue, 100, 55) : p.color;
+  g.fillRect(W - meterW, H - lv * H, meterW, lv * H);
+  if (p.colorMode === "voice") {
+    // colour scale across the voice range, with a marker at the detected pitch
+    const sw = W - meterW - 8, sy = 4, sh = 12, lo = Math.min(p.voiceLo, p.voiceHi - 20), hi = Math.max(p.voiceHi, lo + 20);
+    for (let x = 0; x < sw; x += 2) { g.fillStyle = hslToHex(x / sw * 300, 100, 50); g.fillRect(x, sy, 2, sh); }
+    g.font = "10px system-ui"; g.fillStyle = "#cfd2dc"; g.textAlign = "left"; g.fillText(lo + " Hz", 2, sy + sh + 11); g.textAlign = "right"; g.fillText(hi + " Hz", sw - 2, sy + sh + 11);
+    if (voice.f0) {
+      const x = clamp(Math.log(voice.f0 / lo) / Math.log(hi / lo), 0, 1) * sw;
+      g.fillStyle = "#fff"; g.fillRect(x - 1.5, sy - 3, 3, sh + 6);
+      g.textAlign = "center"; g.fillText(Math.round(voice.f0) + " Hz", clamp(x, 22, sw - 22), sy + sh + 11);
+    }
+  }
 }
 function vnum(v) { return String(v).split(".").map(Number).reduce((a, x) => a * 1000 + (x || 0), 0); }
 function showWhatsNew(sinceVersion, firstVisit) {
