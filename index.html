@@ -86,6 +86,20 @@ h2:first-child{margin-top:4px}
 .fx .fxstatus{font-size:12px;color:var(--accent);min-height:16px}
 .fx label.ctrl{cursor:pointer;font-size:13px}
 .fx.wide{grid-column:1/-1}
+.match-wrap{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.match-wrap{grid-template-columns:1fr}}
+.mrow{display:flex;align-items:center;gap:8px;padding:9px 8px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.mrow:hover{background:var(--panel2)}.mrow.picked{border-color:var(--accent);background:rgba(255,179,71,.08)}
+.mrow .mt{width:52px;flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mrow .mn{flex:1;min-width:0;font-size:13.5px}.mrow .ms{font-size:11px;flex:none;color:var(--muted)}
+.mrow .ms.live{color:#ff6b6b;font-weight:700}
+.mteams{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font-size:17px}
+.msw{width:16px;height:16px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.25)}
+.mscore{font-size:22px;font-weight:700;padding:2px 12px;border-radius:8px;background:var(--panel2);font-variant-numeric:tabular-nums}
+.mclock{font:700 clamp(52px,12vw,84px)/1.1 ui-monospace,Consolas,monospace;text-align:center;margin-top:10px;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.msync{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.mopts label{display:flex;gap:8px;align-items:center;font-size:13.5px;margin:6px 0;cursor:pointer}
+.mlog{max-height:220px;overflow:auto;font-size:13.5px}.mlog div{padding:4px 0;border-bottom:1px solid var(--line)}
 .fxviz{width:100%;height:90px;display:block;background:#0b0c10;border:1px solid var(--line);border-radius:10px}
 @media (min-width:900px){.fx.wide .ctrl{max-width:560px}}
 .room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
@@ -162,6 +176,7 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
   <button data-tab="scenes">Scenes</button>
   <button data-tab="effects">Effects</button>
   <button data-tab="room3d">3D Room</button>
+  <button data-tab="match">⚽ Match</button>
   <button data-tab="script">Script</button>
   <button data-tab="api">API</button>
 </nav>
@@ -218,6 +233,69 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
           <div id="placeList"></div>
         </div>
         <div class="card fx" id="ghostSettings" data-name="Ghost"><div style="font-weight:600">Ghost settings</div><div id="ghostParams"></div><div class="fxstatus"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-match">
+    <div class="match-wrap">
+      <div class="card">
+        <div class="row" style="margin-bottom:10px">
+          <select id="mLeague" style="flex:1;min-width:0"></select>
+          <input type="text" id="mLeagueCustom" placeholder="ESPN code, e.g. pol.1" style="width:150px;display:none">
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="small" id="mPrev">◀</button><b id="mDate" style="flex:1;text-align:center"></b><button class="small" id="mNext">▶</button><button class="small" id="mToday">Today</button>
+        </div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px">Spoiler-free list: no scores are shown.</div>
+        <div id="mList"></div>
+      </div>
+      <div class="card" id="mFollow">
+        <div class="empty" id="mNone">Pick a match on the left.</div>
+        <div id="mPanel" style="display:none">
+          <div class="mteams"><span class="msw" id="mHomeSw"></span><b id="mHome"></b><span class="mscore" id="mScore">– : –</span><b id="mAway"></b><span class="msw" id="mAwaySw"></span></div>
+          <div class="mclock" id="mClock">--:--</div>
+          <div class="muted" id="mClockNote" style="text-align:center;font-size:13px;margin-top:-4px">what your screen should show</div>
+          <div class="row" style="justify-content:center;margin-top:14px">
+            <button class="primary" id="mStart">▶ Start light sync</button>
+            <label class="row" style="cursor:pointer;font-size:13px"><input type="checkbox" id="mHideScore"> Hide score</label>
+          </div>
+          <div class="msync">
+            <div style="font-weight:600;margin-bottom:6px">Sync with your screen</div>
+            <div class="row">
+              <span class="muted" style="font-size:13px">My screen shows</span>
+              <input type="text" id="mTv" placeholder="23:41" inputmode="numeric" style="width:84px;text-align:center">
+              <button class="small primary" id="mTvSync">Sync</button>
+              <button class="small" id="mKick">Kick-off is now on my screen</button>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <span class="muted" style="font-size:13px">Delay</span>
+              <button class="small" data-dd="-5">−5</button><button class="small" data-dd="-1">−1</button>
+              <b id="mDelay" style="min-width:58px;text-align:center"></b>
+              <button class="small" data-dd="1">+1</button><button class="small" data-dd="5">+5</button>
+            </div>
+            <div class="muted" id="mSyncMsg" style="font-size:12.5px;margin-top:8px"></div>
+          </div>
+          <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Light settings</summary>
+            <div style="margin-top:8px" class="mopts">
+              <label><input type="checkbox" id="mOptGoal" checked> Goals (scoring team's colours)</label>
+              <label><input type="checkbox" id="mOptCards" checked> Yellow &amp; red cards</label>
+              <label><input type="checkbox" id="mOptPhase" checked> Kick-off, half-time, restart</label>
+              <label><input type="checkbox" id="mOptEnd" checked> Full-time celebration</label>
+              <div class="ctrl"><span class="plabel">Between events</span><select id="mAmbient" style="flex:1;min-width:0">
+                <option value="leader">Leading team's colour (white when tied)</option>
+                <option value="home">Home team's colour</option>
+                <option value="away">Away team's colour</option>
+                <option value="keep">Leave my lights as they are</option></select></div>
+              <div class="ctrl"><span class="plabel">Brightness</span><input type="range" id="mAmbBri" min="5" max="100" step="5" value="40"><span class="pval" id="mAmbBriV">40%</span></div>
+              <div class="row" style="margin-top:8px"><span class="muted" style="font-size:12.5px">Preview:</span>
+                <button class="small" data-test="goalH">Home goal</button><button class="small" data-test="goalA">Away goal</button>
+                <button class="small" data-test="yellow">Yellow</button><button class="small" data-test="red">Red</button></div>
+            </div>
+          </details>
+          <div style="font-weight:600;margin:14px 0 6px">Events so far</div>
+          <div id="mLog" class="mlog"><div class="muted">Nothing yet.</div></div>
+        </div>
       </div>
     </div>
   </section>
@@ -324,8 +402,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "1.8";
+const APP_VERSION = "1.9";
 const CHANGELOG = [
+  { v: "1.9", date: "29 Nov 2026", items: ["New ⚽ Match tab: your lights follow a live football match (data from ESPN). Goals flash in the scoring team's colours, yellow and red cards flash yellow/red, plus kick-off, half-time and a full-time celebration.", "Spoiler-free: the match list shows no scores, and the score, events and lights only update when the moment reaches YOUR screen.", "Big match clock showing what your TV should display. Type the clock from your screen and tap Sync (or tap the kick-off button) to line everything up, then fine-tune with ±1 s.", "Between events the lights can show the leading team's colour, or stay as they are."] },
   { v: "1.8", date: "29 Nov 2026", items: ["Voice pitch mode: colour and brightness are now in sync. A light only flashes once the pitch of that same moment is known, so it can't flash in the previous voice's colour.", "After a pause, the colour jumps straight to the new voice instead of fading over from the old one.", "Pitch is measured twice as often in voice mode."] },
   { v: "1.7", date: "29 Nov 2026", items: ["Sound reactive: new colour mode \"By voice pitch\". It detects the speaker's voice pitch and spreads the full colour range over the human voice range, so different people get different colours.", "Adjustable voice range (default 85–350 Hz), with a live colour scale showing where the current voice lands.", "On phones, the top bar now scrolls away instead of covering a third of the screen."] },
   { v: "1.6", date: "29 Nov 2026", items: ["This \"What's new\" window: it appears once after each update.", "The app now notices when a newer version is online and offers a Reload button.", "Tap the version number in the top bar to see this list again."] },
@@ -1521,6 +1600,314 @@ function initVersioning() {
   setInterval(check, 120000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
 }
+/* ---------- Match sync (ESPN data, spoiler-free) ---------- */
+const LEAGUES = [
+  ["fifa.world", "FIFA World Cup"], ["uefa.champions", "UEFA Champions League"], ["uefa.europa", "UEFA Europa League"], ["uefa.europa.conf", "UEFA Conference League"],
+  ["uefa.euro", "UEFA European Championship"], ["uefa.nations", "UEFA Nations League"], ["fifa.worldq.uefa", "World Cup qualifying (Europe)"], ["fifa.friendly", "International friendlies"],
+  ["ger.1", "Germany · Bundesliga"], ["ger.2", "Germany · 2. Bundesliga"], ["ger.dfb_pokal", "Germany · DFB-Pokal"],
+  ["eng.1", "England · Premier League"], ["eng.2", "England · Championship"], ["eng.fa", "England · FA Cup"], ["eng.league_cup", "England · League Cup"],
+  ["esp.1", "Spain · LaLiga"], ["ita.1", "Italy · Serie A"], ["fra.1", "France · Ligue 1"], ["ned.1", "Netherlands · Eredivisie"], ["por.1", "Portugal · Primeira Liga"],
+  ["pol.1", "Poland · Ekstraklasa"], ["usa.1", "USA · MLS"], ["custom", "Other (type ESPN code)…"]
+];
+const ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/";
+const match = { league: store.get("mLeague", "ger.1"), day: new Date(), list: [], sel: store.get("mSel", null), delay: store.get("mDelay", 30), via: "direct" };
+const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+async function espnGet(path) {
+  const url = ESPN + path + (path.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / 5000);
+  // ESPN normally allows browser access; if a browser blocks it, fall back to a public relay
+  if (match.via === "direct") {
+    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch {}
+    match.via = "relay";
+  }
+  const r = await fetch("https://corsproxy.io/?url=" + encodeURIComponent(url));
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+const leagueCode = () => match.league === "custom" ? ($("#mLeagueCustom").value.trim() || "ger.1") : match.league;
+function teamColors(t) {
+  // pick two colours that actually show on a lamp (black is just "off"; near-white is fine)
+  const ok = h => { if (!/^[0-9a-f]{6}$/i.test(h || "")) return false; const [r, g, b] = parseColor("#" + h); return Math.max(r, g, b) > 60; };
+  const cols = [t.color, t.alternateColor].filter(ok).map(h => "#" + h.toLowerCase());
+  if (!cols.length) cols.push("#ffffff");
+  if (cols.length === 1) cols.push(cols[0] === "#ffffff" ? "#ffffff" : "#ffffff");
+  return cols;
+}
+function parseEvent(e) {
+  const c = e.competitions?.[0] || {}, comp = c.competitors || [];
+  const home = comp.find(x => x.homeAway === "home") || comp[0] || {}, away = comp.find(x => x.homeAway === "away") || comp[1] || {};
+  const st = e.status || c.status || {};
+  return {
+    id: e.id, date: new Date(e.date), name: e.name,
+    home: { id: home.team?.id, name: home.team?.displayName || "Home", short: home.team?.abbreviation, colors: teamColors(home.team || {}), score: +home.score || 0 },
+    away: { id: away.team?.id, name: away.team?.displayName || "Away", short: away.team?.abbreviation, colors: teamColors(away.team || {}), score: +away.score || 0 },
+    state: st.type?.state || "pre", statusName: st.type?.name || "", detail: st.type?.shortDetail || "", completed: !!st.type?.completed,
+    clock: +st.clock || 0, period: +st.period || 0,
+    details: (c.details || []).map(d => ({
+      key: [d.type?.id, d.clock?.value, d.team?.id, (d.athletesInvolved || []).map(a => a.id).join("+")].join("|"),
+      text: d.type?.text || "", team: d.team?.id, minute: d.clock?.displayValue || "",
+      yellow: !!d.yellowCard, red: !!d.redCard, goal: !!d.scoringPlay, athlete: (d.athletesInvolved || [])[0]?.displayName || ""
+    }))
+  };
+}
+function renderMatchList() {
+  $("#mDate").textContent = match.day.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const el = $("#mList");
+  if (match.loading) { el.innerHTML = `<div class="muted">Loading…</div>`; return; }
+  if (match.error) { el.innerHTML = `<div class="muted" style="color:#ff8b96">${esc(match.error)}</div>`; return; }
+  if (!match.list.length) { el.innerHTML = `<div class="muted">No matches on this day.</div>`; return; }
+  el.innerHTML = match.list.map(m => {
+    const live = m.state === "in", st = live ? "LIVE" : m.state === "post" ? "Ended" : "";
+    return `<div class="mrow ${match.sel?.id === m.id ? "picked" : ""}" data-id="${esc(m.id)}"><span class="mt">${m.date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+      <span class="mn">${esc(m.home.name)} – ${esc(m.away.name)}</span><span class="ms ${live ? "live" : ""}">${st}</span></div>`;
+  }).join("");
+  $$(".mrow", el).forEach(r => r.addEventListener("click", () => selectMatch(r.dataset.id)));
+}
+async function loadMatchList() {
+  match.loading = true; match.error = null; renderMatchList();
+  try {
+    const j = await espnGet(`${leagueCode()}/scoreboard?dates=${ymd(match.day)}`);
+    match.list = (j.events || []).map(parseEvent).sort((a, b) => a.date - b.date);
+  } catch (e) { match.error = "Couldn't load matches (" + e.message + "). Check the internet connection, or try another league."; match.list = []; }
+  match.loading = false; renderMatchList();
+}
+function selectMatch(id) {
+  const m = match.list.find(x => x.id === id); if (!m) return;
+  if (current?.name === "Match sync") stopCurrent();
+  match.sel = { id: m.id, league: leagueCode(), day: ymd(match.day), home: m.home, away: m.away, date: m.date };
+  store.set("mSel", match.sel);
+  renderMatchList(); showMatchPanel();
+}
+function showMatchPanel() {
+  const s = match.sel;
+  $("#mNone").style.display = s ? "none" : ""; $("#mPanel").style.display = s ? "" : "none";
+  if (!s) return;
+  $("#mHome").textContent = s.home.name; $("#mAway").textContent = s.away.name;
+  $("#mHomeSw").style.background = s.home.colors[0]; $("#mAwaySw").style.background = s.away.colors[0];
+  $("#mScore").textContent = "– : –"; $("#mClock").textContent = "--:--";
+  $("#mClockNote").textContent = "press Start to follow this match";
+  $("#mLog").innerHTML = `<div class="muted">Nothing yet.</div>`;
+  updateDelayUI();
+}
+function updateDelayUI(msg) {
+  $("#mDelay").textContent = match.delay + " s";
+  if (msg !== undefined) $("#mSyncMsg").textContent = msg;
+}
+const fmtClock = s => { s = Math.max(0, Math.floor(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+/* Clock estimator. ESPN gives whole minutes only (football style: 18' = 17:00–17:59).
+   Every poll narrows down WHEN the period started; the seconds come from that. */
+function makeClock() {
+  return {
+    obs: [],          // {t, state, name, period, clock, running}
+    T0: {},           // per period: {lo, hi} bounds of the time the clock read 0:00
+    add(t, ev) {
+      const running = ev.state === "in" && !/HALFTIME|END_OF|PAUSE|BREAK|DELAY|SHOOTOUT/i.test(ev.statusName);
+      this.obs.push({ t, state: ev.state, name: ev.statusName, period: ev.period, clock: ev.clock, running });
+      if (this.obs.length > 2000) this.obs.splice(0, 500);
+      if (!running) return;
+      const lo = t - ev.clock, hi = t - ev.clock + 60, b = this.T0[ev.period];
+      if (!b) { this.T0[ev.period] = { lo, hi }; return; }
+      const nlo = Math.max(b.lo, lo), nhi = Math.min(b.hi, hi);
+      if (nlo <= nhi) { b.lo = nlo; b.hi = nhi; }
+      else if (lo > b.hi) { /* data clock fell behind (added time: ESPN holds 45'/90') -> keep running on our own */ }
+      else { b.lo = lo; b.hi = hi; }                                     // clock jumped (correction): trust the new reading
+    },
+    t0(period) { const b = this.T0[period]; return b ? (b.lo + b.hi) / 2 : null; },
+    at(t) { // what the match looked like at (local) time t
+      let o = null; for (let i = this.obs.length - 1; i >= 0; i--) if (this.obs[i].t <= t) { o = this.obs[i]; break; }
+      if (!o) return null;
+      if (o.running && this.t0(o.period) != null) return { ...o, secs: t - this.t0(o.period) };
+      return { ...o, secs: null };
+    }
+  };
+}
+function phaseLabel(o) {
+  if (!o) return { big: "--:--", note: "waiting for match data…" };
+  if (o.state === "pre") { const ko = match.sel?.date; const left = ko ? (ko - Date.now()) / 1000 : 0; return { big: left > 0 ? fmtClock(left) : "00:00", note: left > 0 ? "until kick-off" : "kick-off any moment" }; }
+  if (o.state === "post") return { big: "FT", note: "full time" };
+  if (/HALFTIME/i.test(o.name)) return { big: "HT", note: "half-time" };
+  if (o.secs == null) return { big: fmtClock(o.clock), note: o.running ? "syncing seconds…" : "play stopped" };
+  return { big: fmtClock(o.secs), note: "what your screen should show" };
+}
+
+function matchLog(html) {
+  const el = $("#mLog");
+  if (el.firstElementChild?.classList.contains("muted")) el.innerHTML = "";
+  el.insertAdjacentHTML("afterbegin", `<div>${html}</div>`);
+}
+
+// light animations
+async function matchAnim(c, ts, kind, cols) {
+  const lights = ts.filter(id => data.lights[id]);
+  const blink = async (A, B, period, dur) => {
+    for (let t = 0, k = 0; t < dur; t += period, k++) {
+      lights.forEach((id, i) => { const col = ((i + k) % 2 ? B : A); col ? c.set(id, { on: true, color: col, bri: 254, transition: 0 }) : c.set(id, { bri: 30, transition: 0 }); });
+      await c.sleep(period);
+    }
+  };
+  if (kind === "goal") await blink(cols[0], cols[1], 450, 5000);
+  else if (kind === "yellow") await blink("#ffc400", null, 500, 5000);
+  else if (kind === "red") await blink("#ff0000", null, 500, 5000);
+  else if (kind === "yellowred") await blink("#ff0000", "#ffc400", 500, 5000);
+  else if (kind === "phase") await blink("#00e05a", null, 500, 5000);
+  else if (kind === "halftime") { lights.forEach(id => c.set(id, { on: true, color: "#ffffff", bri: 120, transition: 1500 })); await c.sleep(1600); }
+  else if (kind === "win") {
+    for (let k = 0; k < 6; k++) { lights.forEach((id, i) => c.set(id, { on: true, color: cols[(i + k) % 2], bri: 254, transition: 1800 })); await c.sleep(2500); }
+  } else if (kind === "draw") { for (let k = 0; k < 3; k++) { lights.forEach(id => c.set(id, { on: true, color: "#ffffff", bri: k % 2 ? 60 : 254, transition: 800 })); await c.sleep(1700); } }
+}
+
+async function runMatchSync(c, ts) {
+  const sel = match.sel;
+  if (!sel) throw new Error("Pick a match first");
+  ts = ts.filter(id => data.lights[id].state?.reachable !== false);
+  if (!ts.length) throw new Error("None of the target lights are reachable");
+  const snap = snapshot(ts);
+  c.onStop(() => { if ($("#mAmbient").value !== "keep") restore(snap); match.running = null; $("#mStart").textContent = "▶ Start light sync"; });
+  const clock = makeClock(), scores = [], pending = [], seenDetails = new Set();
+  let last = null, firstPoll = true, nextPoll = 0, animating = false, ambientKey = "";
+  const anim = []; // events whose delayed time has come
+  match.running = { clock, scores };
+  $("#mStart").textContent = "■ Stop light sync";
+  $("#mLog").innerHTML = `<div class="muted">Nothing yet.</div>`;
+  const schedule = (t, ev) => pending.push({ due: t, ...ev });
+
+  const poll = async () => {
+    let j; try { j = await espnGet(`${sel.league}/scoreboard?dates=${sel.day}`); } catch { $("#mSyncMsg").textContent = "Can't reach the match data right now; retrying…"; return; }
+    const raw = (j.events || []).find(e => e.id === sel.id); if (!raw) return;
+    const ev = parseEvent(raw), t = Date.now() / 1000;
+    clock.add(t, ev);
+    scores.push({ t, h: ev.home.score, a: ev.away.score, ev });
+    if (scores.length > 500) scores.splice(0, 100);
+    if (firstPoll) { firstPoll = false; ev.details.forEach(d => seenDetails.add(d.key)); last = ev; return; }  // joined mid-match: no replays
+    // goals from score changes (robust), cards from details
+    for (const side of ["home", "away"]) {
+      const diff = ev[side].score - last[side].score;
+      for (let k = 0; k < diff; k++) schedule(t, { kind: "goal", side, label: `⚽ Goal for ${esc(ev[side].name)}` });
+    }
+    for (const d of ev.details) {
+      if (seenDetails.has(d.key)) continue; seenDetails.add(d.key);
+      if (!d.yellow && !d.red) continue;
+      const side = d.team === ev.home.id ? "home" : "away";
+      const second = d.red && /yellow/i.test(d.text);
+      schedule(t, { kind: second ? "yellowred" : d.red ? "red" : "yellow", side, label: `${d.red ? "🟥" : "🟨"} ${second ? "Second yellow" : d.red ? "Red card" : "Yellow card"} · ${esc(ev[side].name)}${d.athlete ? " · " + esc(d.athlete) : ""}` });
+    }
+    // phases
+    const wasRun = last.state === "in" && !/HALFTIME/i.test(last.statusName), isRun = ev.state === "in" && !/HALFTIME/i.test(ev.statusName);
+    if (!wasRun && isRun && last.state !== "post") schedule(t, { kind: "phase", label: last.state === "pre" ? "🟢 Kick-off" : "🟢 Play resumes" });
+    if (wasRun && /HALFTIME/i.test(ev.statusName)) schedule(t, { kind: "halftime", label: "⏸ Half-time" });
+    if (last.state !== "post" && ev.state === "post") {
+      const w = ev.home.score > ev.away.score ? "home" : ev.away.score > ev.home.score ? "away" : null;
+      schedule(t, { kind: w ? "win" : "draw", side: w, label: w ? `🏆 Full time · ${esc(ev[w].name)} win` : "🏁 Full time · draw" });
+    }
+    last = ev;
+  };
+
+  const opts = () => ({ goal: $("#mOptGoal").checked, cards: $("#mOptCards").checked, phase: $("#mOptPhase").checked, end: $("#mOptEnd").checked });
+  const want = (k, o) => k === "goal" ? o.goal : /yellow|red/.test(k) ? o.cards : k === "phase" || k === "halftime" ? o.phase : o.end;
+
+  const ui = () => {
+    const now = Date.now() / 1000, seen = now - match.delay;
+    const o = clock.at(seen), pl = phaseLabel(o);
+    $("#mClock").textContent = pl.big; $("#mClockNote").textContent = pl.note;
+    let sc = null; for (let i = scores.length - 1; i >= 0; i--) if (scores[i].t <= seen) { sc = scores[i]; break; }
+    $("#mScore").textContent = $("#mHideScore").checked ? "hidden" : sc ? `${sc.h} : ${sc.a}` : "– : –";
+    return sc;
+  };
+
+  const ambient = sc => {
+    const mode = $("#mAmbient").value;
+    if (mode === "keep" || !sc) return;
+    const fl = +$("#mAmbBri").value / 100, bri = Math.round(fl * 254);
+    const col = mode === "home" ? sel.home.colors[0] : mode === "away" ? sel.away.colors[0] : sc.h > sc.a ? sel.home.colors[0] : sc.a > sc.h ? sel.away.colors[0] : "#fff1dc";
+    const key = col + bri;
+    if (key === ambientKey) return; ambientKey = key;
+    ts.forEach(id => c.set(id, { on: true, color: col, bri, transition: 1500 }));
+  };
+
+  const pollLoop = async () => {
+    while (true) {
+      await poll();
+      const st = last?.state;
+      await c.sleep(st === "in" ? 8000 : st === "post" ? 60000 : 20000);
+    }
+  };
+  const mainLoop = async () => {
+    while (true) {
+      const sc = ui();
+      const now = Date.now() / 1000;
+      pending.sort((a, b) => a.due - b.due);
+      while (pending.length && pending[0].due + match.delay <= now) {
+        const e = pending.shift();
+        matchLog(`<span class="muted">${fmtClock(clock.at(now - match.delay)?.secs ?? 0)}</span> ${e.label}`);
+        if (want(e.kind, opts())) anim.push(e);
+      }
+      if (anim.length && !animating) {
+        const e = anim.shift(); animating = true;
+        const cols = e.side ? sel[e.side].colors : null;
+        const before = $("#mAmbient").value === "keep" ? snapshot(ts) : null;
+        try { await matchAnim(c, ts, e.kind, cols); } finally { animating = false; ambientKey = ""; if (before) restore(before); }
+        continue;
+      }
+      ambient(sc);
+      await c.sleep(250);
+    }
+  };
+  await Promise.all([pollLoop(), mainLoop()]);
+}
+
+function initMatch() {
+  $("#mLeague").innerHTML = LEAGUES.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join("");
+  $("#mLeague").value = match.league;
+  $("#mLeagueCustom").value = store.get("mLeagueCustom", "");
+  $("#mLeagueCustom").style.display = match.league === "custom" ? "" : "none";
+  $("#mLeague").addEventListener("change", e => { match.league = e.target.value; store.set("mLeague", match.league); $("#mLeagueCustom").style.display = match.league === "custom" ? "" : "none"; if (match.league !== "custom") loadMatchList(); });
+  $("#mLeagueCustom").addEventListener("change", e => { store.set("mLeagueCustom", e.target.value.trim()); loadMatchList(); });
+  $("#mPrev").addEventListener("click", () => { match.day = new Date(match.day.getTime() - 864e5); loadMatchList(); });
+  $("#mNext").addEventListener("click", () => { match.day = new Date(match.day.getTime() + 864e5); loadMatchList(); });
+  $("#mToday").addEventListener("click", () => { match.day = new Date(); loadMatchList(); });
+  $("#mHideScore").checked = store.get("mHideScore", false);
+  $("#mHideScore").addEventListener("change", e => store.set("mHideScore", e.target.checked));
+  $("#mAmbBri").addEventListener("input", e => $("#mAmbBriV").textContent = e.target.value + "%");
+  $("#mStart").addEventListener("click", () => {
+    if (current?.name === "Match sync") return stopCurrent();
+    const ts = targets(); if (!ts.length) return toast("No lights to target");
+    startRun("Match sync", ctx => runMatchSync({ sleep: ctx.sleep, set: (id, s) => { ctx.check(); setLight(id, s); }, onStop: fn => ctx.cleanups.push(fn) }, ts));
+  });
+  const setDelay = (d, msg) => { match.delay = Math.round(clamp(d, 0, 600)); store.set("mDelay", match.delay); updateDelayUI(msg); };
+  $$("[data-dd]").forEach(b => b.addEventListener("click", () => setDelay(match.delay + +b.dataset.dd, "")));
+  const syncTo = tvSecs => {
+    const cl = match.running?.clock;
+    if (!cl) return updateDelayUI("Start light sync first, so the app is following the match.");
+    const lastObs = cl.obs[cl.obs.length - 1];
+    if (!lastObs?.running) return updateDelayUI("The match clock isn't running in the live data right now (before kick-off, half-time or full time). Try again once play is on.");
+    const t0 = cl.t0(lastObs.period);
+    const d = Date.now() / 1000 - t0 - tvSecs;   // live clock now minus your clock = how far behind you are
+    if (d < 0) setDelay(0, `Your screen is ${Math.round(-d)} s ahead of the live data, so events will light up a little after you see them.`);
+    else setDelay(d, `Synced: your screen is ${Math.round(d)} s behind live. Fine-tune with ±1 if the clock above drifts from your screen.`);
+  };
+  $("#mTvSync").addEventListener("click", () => {
+    const m = $("#mTv").value.trim().match(/^(\d{1,3})[:.,' ]?(\d{2})?$/);
+    if (!m) return updateDelayUI("Type the clock like 23:41 (minutes:seconds).");
+    syncTo(+m[1] * 60 + (+m[2] || 0));
+  });
+  $("#mTv").addEventListener("keydown", e => { if (e.key === "Enter") $("#mTvSync").click(); });
+  $("#mKick").addEventListener("click", () => {
+    const cl = match.running?.clock, p = cl?.obs[cl.obs.length - 1]?.period || 1;
+    syncTo(({ 1: 0, 2: 2700, 3: 5400, 4: 6300 })[p] ?? 0);
+  });
+  $$("[data-test]").forEach(b => b.addEventListener("click", () => {
+    const s = match.sel; if (!s) return;
+    const kind = { goalH: "goal", goalA: "goal", yellow: "yellow", red: "red" }[b.dataset.test];
+    const cols = b.dataset.test === "goalA" ? s.away.colors : s.home.colors;
+    const ts = targets(); if (!ts.length) return;
+    if (current?.name === "Match sync") return toast("Stop the sync to preview effects");
+    startRun("Preview", ctx => { const snap = snapshot(ts); ctx.cleanups.push(() => restore(snap)); return matchAnim({ sleep: ctx.sleep, set: (id, st) => { ctx.check(); setLight(id, st); } }, ts, kind, cols); });
+  }));
+  if (match.sel) { match.sel.date = new Date(match.sel.date); showMatchPanel(); }
+  updateDelayUI("Delay = how far your TV/stream is behind live. Easiest: type the clock your screen shows and tap Sync.");
+}
+let matchListLoaded = false;
+function showMatchTab() { if (!matchListLoaded) { matchListLoaded = true; loadMatchList(); } }
 function random(a, b) { return a + Math.random() * (b - a); }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 let log = null;
@@ -1828,10 +2215,12 @@ $$("#tabs button").forEach(b => b.addEventListener("click", () => {
   $$("main section").forEach(s => s.classList.toggle("active", s.id === "tab-" + b.dataset.tab));
   store.set("tab", b.dataset.tab);
   if (b.dataset.tab === "room3d") show3d();
+  if (b.dataset.tab === "match") showMatchTab();
 }));
 
 renderEffects();
 initRoom3d();
+initMatch();
 initVersioning();
 renderScriptPick();
 const savedTab = store.get("tab", "lights");
