@@ -319,14 +319,13 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
       <div class="card">
         <div class="row" style="margin-bottom:8px">
           <span class="muted" style="font-size:13px">Mark on the picture:</span>
-          <button class="small f1reg" data-reg="tower">① Driver names (P1 → last)</button>
-          <button class="small f1reg" data-reg="stripes">② Team colour stripes</button>
-          <button class="small f1reg" data-reg="status">③ Track status area</button>
-          <button class="small f1reg" data-reg="lap">④ Lap counter</button>
+          <button class="small f1reg" data-reg="tower">① Timing tower (numbers + names)</button>
+          <button class="small f1reg" data-reg="status">② Track status box</button>
+          <button class="small f1reg" data-reg="lap">③ Lap counter</button>
           <label class="row muted" style="font-size:13px">Cars <input type="number" id="f1Cars" min="5" max="30" style="width:58px;padding:4px 6px"></label>
         </div>
         <canvas id="f1Canvas"></canvas>
-        <div class="muted" id="f1Hint" style="font-size:12.5px;margin-top:8px">Start a race broadcast (or a recording), click "Choose the race window", then mark the four areas by dragging a box around each. For ① and ②, drag from the top of P1 to the bottom of the last row. Boxes are remembered.</div>
+        <div class="muted" id="f1Hint" style="font-size:12.5px;margin-top:8px">Start a race broadcast (or a recording), click "Choose the race window", then mark the three areas by dragging a box around each. ①: from the P1 position number to the end of the driver names, down to the last row (leave out the gaps/intervals column). ②: where the SAFETY CAR / VSC / RED FLAG box appears. Boxes are remembered.</div>
       </div>
       <div class="side">
         <div class="card">
@@ -459,8 +458,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.1";
+const APP_VERSION = "2.2";
 const CHANGELOG = [
+  { v: "2.2", date: "29 Nov 2026", items: ["F1: tuned to the real 2026 broadcast graphics. The tower is now read using the position numbers, so it stays correct when the SAFETY CAR / VSC box pushes the table down.", "Team colours now come from a built-in 2026 grid table (the tower shows logos, not colour stripes), and logos like Williams' \"W\" no longer confuse the name reading.", "Multi-line status boxes (\"VIRTUAL SAFETY CAR\") are read properly.", "Please re-mark the areas: ① timing tower from the P1 number to the end of the names (without the gaps column), ② status box, ③ lap counter."] },
   { v: "2.1", date: "29 Nov 2026", items: ["F1: the app now reads the whole timing tower and remembers every position. Overtakes anywhere in the field flash in the overtaking car's team colour; several at once become one combined flash.", "Pit stops (a car dropping 3+ places) aren't counted as overtakes; optional short white blink.", "When the tower disappears (replays, onboards, half-shown tower) the app holds the last order. Changes that happened while it was hidden are updated quietly, except a new leader, which still flashes.", "Please re-mark ① (now the whole names column, P1 to last) and ② (the whole column of team colour stripes). Number of cars is adjustable (default 22)."] },
   { v: "2.0", date: "29 Nov 2026", items: ["New 🏁 F1 tab (computer only): the app watches the race broadcast on your screen and reacts to what it shows, so it's always in sync with your stream and never spoils anything.", "Safety car, VSC, yellow and red flags: two quick flashes, then the lights stay yellow/red while it lasts.", "Lead changes flash in the new leader's team colour (taken from the broadcast graphics); the chequered flag triggers a celebration in the winner's colours.", "It remembers what it has already seen, so replays and graphics coming and going don't trigger anything twice."] },
   { v: "1.9", date: "29 Nov 2026", items: ["New ⚽ Match tab: your lights follow a live football match (data from ESPN). Goals flash in the scoring team's colours, yellow and red cards flash yellow/red, plus kick-off, half-time and a full-time celebration.", "Spoiler-free: the match list shows no scores, and the score, events and lights only update when the moment reaches YOUR screen.", "Big match clock showing what your TV should display. Type the clock from your screen and tap Sync (or tap the kick-off button) to line everything up, then fine-tune with ±1 s.", "Between events the lights can show the leading team's colour, or stay as they are."] },
@@ -1968,8 +1968,13 @@ function initMatch() {
 let matchListLoaded = false;
 function showMatchTab() { if (!matchListLoaded) { matchListLoaded = true; loadMatchList(); } }
 /* ---------- F1: read the broadcast from the screen ---------- */
-const F1_REG = { tower: ["Driver names", "#ffb347"], stripes: ["Team colours", "#4cd38a"], status: ["Track status", "#ff5c6c"], lap: ["Lap", "#7c9cff"] };
-const DRIVER_CODES = "VER HAD LAW LIN NOR PIA LEC HAM RUS ANT ALO STR GAS COL DOO OCO BEA ALB SAI HUL BOR PER BOT TSU RIC MAG ZHO SAR DEV".split(" ");
+const F1_REG = { tower: ["Timing tower", "#ffb347"], status: ["Track status", "#ff5c6c"], lap: ["Lap", "#7c9cff"] };
+// 2026 grid: driver code -> team colour (the broadcast shows logos, not colour stripes)
+const F1_TEAMS = { "Red Bull": ["#3671c6", "VER HAD"], "Racing Bulls": ["#6692ff", "LAW LIN"], "McLaren": ["#ff8000", "NOR PIA"], "Ferrari": ["#e8002d", "LEC HAM"],
+  "Mercedes": ["#27f4d2", "RUS ANT"], "Aston Martin": ["#229971", "ALO STR"], "Alpine": ["#0093cc", "GAS COL DOO"], "Haas": ["#b6babd", "OCO BEA"],
+  "Williams": ["#64c4ff", "ALB SAI"], "Audi": ["#f50537", "HUL BOR"], "Cadillac": ["#ffffff", "PER BOT"] };
+const DRIVER_COLOR = {}; for (const [, [col, ds]] of Object.entries(F1_TEAMS)) for (const d of ds.split(" ")) DRIVER_COLOR[d] = col;
+const DRIVER_CODES = [...Object.keys(DRIVER_COLOR), ..."TSU RIC MAG ZHO SAR DEV".split(" ")];
 const TESS = "https://cdn.jsdelivr.net/npm/";
 const f1 = { regions: store.get("f1Regions", {}), stream: null, video: null, ocr: null, mode: null, drag: null, queue: [], view: null };
 function f1Fresh() {
@@ -2027,19 +2032,21 @@ function chequered(c) { // mostly black AND white, alternating a lot
   for (let y = 0; y < c.height; y += 3) { let prev = -1; for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4, v = (d[i] + d[i + 1] + d[i + 2]) / 3, cls = v > 190 ? 1 : v < 60 ? 0 : -1; n++; if (cls >= 0) { bw++; cls ? w++ : b++; if (prev >= 0 && cls !== prev) flips++; prev = cls; } } }
   return bw / n > 0.8 && b / n > 0.25 && w / n > 0.25 && flips / n > 0.04;
 }
-async function f1Read(key, whitelist) {
+async function f1Read(key, whitelist, psm = "7") {
   const r = f1.regions[key]; if (!r || !f1.video?.videoWidth) return null;
   const raw = f1Crop(r), stats = f1Stats(raw), chq = chequered(raw), bin = f1Binarize(f1Crop(r));
   const pv = $("#f1pv-" + key); if (pv) { pv.width = bin.width; pv.height = bin.height; pv.getContext("2d").drawImage(bin, 0, 0); }
   let text = "";
-  if (whitelist && f1.ocr) { await f1.ocr.setParameters({ tessedit_char_whitelist: whitelist }); text = (await f1.ocr.recognize(bin)).data.text.toUpperCase().replace(/\s+/g, " ").trim(); }
+  if (whitelist && f1.ocr) { await f1.ocr.setParameters({ tessedit_char_whitelist: whitelist, tessedit_pageseg_mode: psm }); text = (await f1.ocr.recognize(bin)).data.text.toUpperCase().replace(/\s+/g, " ").trim(); }
   return { text, stats, chq };
 }
 function matchDriver(t) {
-  const toks = (t.match(/[A-Z]{3,}/g) || []).map(x => x.slice(0, 3));
-  for (const tok of toks) if (DRIVER_CODES.includes(tok)) return tok;
-  for (const tok of toks) { const near = DRIVER_CODES.filter(c => [0, 1, 2].filter(i => c[i] !== tok[i]).length === 1); if (near.length === 1) return near[0]; }
-  return toks[0] ? "?" + toks[0] : null;   // unknown code: needs more confirmations
+  const toks = t.match(/[A-Z]{3,}/g) || [];
+  // exact code anywhere in a word (logos read as letters: Williams' "W" + ALB -> "WALB")
+  for (const tok of toks) for (let k = 0; k + 3 <= tok.length; k++) { const sub = tok.slice(k, k + 3); if (DRIVER_CODES.includes(sub)) return sub; }
+  // one wrong letter, only for clean 3-letter words
+  for (const tok of toks.filter(x => x.length === 3)) { const near = DRIVER_CODES.filter(c => [0, 1, 2].filter(i => c[i] !== tok[i]).length === 1); if (near.length === 1) return near[0]; }
+  return toks[0] ? "?" + toks[0].slice(0, 3) : null;
 }
 function classifyTrack(r) {
   if (!r) return null;
@@ -2060,7 +2067,7 @@ function f1Emit(kind, info) { f1.queue.push({ kind, ...info }); if (f1.queue.len
 async function f1Tick() {
   const st = f1.st, now = Date.now() / 1000, raws = [];
   // track status: a flag needs 2 identical reads to start; "clear" must hold 8 s (replays & graphics come and go)
-  const tr = await f1Read("status", "ABCDEFGHIJKLMNOPQRSTUVWXYZ "), tc = classifyTrack(tr);
+  const tr = await f1Read("status", "ABCDEFGHIJKLMNOPQRSTUVWXYZ ", "6"), tc = classifyTrack(tr);   // box text can span several lines
   if (tr) raws.push("status: " + (tr.text || "·") + ` (yellow ${Math.round(tr.stats.yel * 100)}%, red ${Math.round(tr.stats.red * 100)}%)`);
   if (tc) {
     if (tc === st.tCand) st.tCandN++; else { st.tCand = tc; st.tCandN = 1; }
@@ -2131,28 +2138,34 @@ function parseLap(text, st) {
 function f1Rows() { return clamp(+($("#f1Cars")?.value) || 22, 5, 30); }
 async function f1ReadTower() {
   const r = f1.regions.tower; if (!r || !f1.video?.videoWidth || !f1.ocr) return null;
-  const N = f1Rows(), raw = f1Crop(r, N * 34), bin = f1Binarize(f1Crop(r, N * 34)), rowH = raw.height / N;
-  await f1.ocr.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", tessedit_pageseg_mode: "6" });
+  const N = f1Rows(), bin = f1Binarize(f1Crop(r, N * 34));
+  await f1.ocr.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ", tessedit_pageseg_mode: "6" });
   let res; try { res = await f1.ocr.recognize(bin); } finally { await f1.ocr.setParameters({ tessedit_pageseg_mode: "7" }); }
-  const rows = new Array(N).fill(null);
-  for (const line of res.data.lines || []) {
-    const i = Math.floor(((line.bbox.y0 + line.bbox.y1) / 2 - 12) / rowH);   // 12 = white border added by f1Binarize
-    if (i < 0 || i >= N) continue;
-    const code = matchDriver(line.text.toUpperCase());
-    if (code && !code.startsWith("?")) rows[i] = code;                      // only real driver codes count
+  const lines = [];
+  for (const l of res.data.lines || []) {
+    const text = l.text.toUpperCase(), code = matchDriver(text);
+    if (!code || code.startsWith("?")) continue;
+    const num = text.match(/^\s*(\d{1,2})\b/) || text.match(/(\d{1,2})\s*[A-Z]*\s*$/);
+    lines.push({ y: (l.bbox.y0 + l.bbox.y1) / 2, code, num: num ? +num[1] : null });
   }
-  return rows;
+  if (lines.length < 3) return new Array(N).fill(null);
+  lines.sort((a, b) => a.y - b.y);
+  // row spacing = typical gap between neighbouring lines (robust to a missing line or two)
+  const gaps = lines.slice(1).map((l, i) => l.y - lines[i].y).filter(g => g > 4).sort((a, b) => a - b);
+  const pitch = gaps[Math.floor(gaps.length * 0.3)] || bin.height / N;
+  const rel = lines.map(l => Math.round((l.y - lines[0].y) / pitch));
+  // anchor: the position numbers printed in the rows (most common offset wins); none readable -> first line is P1
+  const votes = {}; lines.forEach((l, i) => { if (l.num && l.num <= N) { const o = l.num - 1 - rel[i]; votes[o] = (votes[o] || 0) + 1; } });
+  const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0], offset = best && best[1] >= 2 ? +best[0] : 0;
+  const rows = new Array(N).fill(null);
+  lines.forEach((l, i) => { const p = rel[i] + offset; if (p >= 0 && p < N) rows[p] = rows[p] && rows[p] !== l.code ? "#clash" : l.code; });
+  return rows.map(c => c === "#clash" ? null : c);
 }
-function f1RowColor(i) {
-  const r = f1.regions.stripes; if (!r) return "#ffffff";
-  const N = f1Rows(), sub = { x: r.x, w: r.w, y: r.y + r.h * (i + 0.2) / N, h: r.h * 0.6 / N };
-  const col = f1Stats(f1Crop(sub, 16)).median;
-  return Math.max(...parseColor(col)) < 40 ? "#ffffff" : col;
-}
+function f1RowColor(i, code) { return DRIVER_COLOR[code] || "#ffffff"; }
 function f1CommitOrder(rows, now) {
   const st = f1.st, gap = st.lastValid ? now - st.lastValid : Infinity;
   st.lastValid = now; st.hiddenSince = null;
-  const cols = rows.map((c, i) => c ? f1RowColor(i) : null);
+  const cols = rows.map((c, i) => c ? f1RowColor(i, c) : null);
   if (!st.order) {                                    // first good read: just remember, no flashes
     st.order = rows.slice(); st.cols = cols; st.leader = rows[0]; st.leaderCol = cols[0];
     f1Log(`<span class="muted">Order read: ${rows.map((c, i) => c ? (i + 1) + " " + c : "").filter(Boolean).slice(0, 6).join(", ")}…</span>`);
@@ -2162,7 +2175,7 @@ function f1CommitOrder(rows, now) {
   for (let i = 0; i < nw.length; i++) if (!nw[i] && old[i] && !nw.includes(old[i])) nw[i] = old[i];   // unreadable row: keep who was there
   const pOld = {}, pNew = {}; old.forEach((c, i) => c && (pOld[c] = i)); nw.forEach((c, i) => c && (pNew[c] = i));
   const common = Object.keys(pNew).filter(c => c in pOld);
-  if (!common.some(c => pOld[c] !== pNew[c])) { st.order = nw; nw.forEach((c, i) => { if (c && cols[i]) st.cols[i] = cols[i]; }); return; }
+  if (!common.some(c => pOld[c] !== pNew[c])) { st.order = nw; st.cols = nw.map(c => c ? DRIVER_COLOR[c] || "#ffffff" : null); return; }
   const pitters = common.filter(c => pNew[c] - pOld[c] >= 3);          // dropped 3+ places at once: pit stop, not overtaken
   const passes = [];
   for (const a of common) {
@@ -2172,7 +2185,7 @@ function f1CommitOrder(rows, now) {
   }
   passes.sort((x, y) => x.pos - y.pos);
   const leaderChanged = nw[0] && old[0] && nw[0] !== old[0];
-  st.order = nw; st.cols = nw.map((c, i) => cols[i] || st.cols[old.indexOf(c)] || null);
+  st.order = nw; st.cols = nw.map(c => c ? DRIVER_COLOR[c] || "#ffffff" : null);
   st.leader = nw[0]; st.leaderCol = st.cols[0] || st.leaderCol;
   const changed = [...passes.map(p => p.a), ...pitters];
   f1RenderOrder(changed);
@@ -2219,7 +2232,7 @@ function f1Draw() {
     for (const [k2, r] of Object.entries(rects)) {
       const [label, col] = F1_REG[k2];
       g.strokeStyle = col; g.lineWidth = 2; g.strokeRect(ox + r.x * dw, oy + r.y * dh, r.w * dw, r.h * dh);
-      if (k2 === "tower" || k2 === "stripes") { const N = f1Rows(); g.lineWidth = 1; g.globalAlpha = 0.5; for (let i = 1; i < N; i++) { const y = oy + (r.y + r.h * i / N) * dh; g.beginPath(); g.moveTo(ox + r.x * dw, y); g.lineTo(ox + (r.x + r.w) * dw, y); g.stroke(); } g.globalAlpha = 1; }
+      if (k2 === "tower") { const N = f1Rows(); g.lineWidth = 1; g.globalAlpha = 0.5; for (let i = 1; i < N; i++) { const y = oy + (r.y + r.h * i / N) * dh; g.beginPath(); g.moveTo(ox + r.x * dw, y); g.lineTo(ox + (r.x + r.w) * dw, y); g.stroke(); } g.globalAlpha = 1; }
       g.fillStyle = col; g.font = "bold 11px system-ui"; g.fillText(label, ox + r.x * dw + 2, Math.max(11, oy + r.y * dh - 4));
     }
   } else { g.fillStyle = "#8a8fa3"; g.font = "14px system-ui"; g.textAlign = "center"; g.fillText("No race window chosen yet", W / 2, H / 2); g.textAlign = "start"; }
@@ -2282,7 +2295,7 @@ async function f1UseStream(stream) {
 }
 function initF1() {
   const cv = $("#f1Canvas");
-  if (f1.regions.leader || f1.regions.stripe) { delete f1.regions.leader; delete f1.regions.stripe; store.set("f1Regions", f1.regions); }
+  if (f1.regions.leader || f1.regions.stripe || f1.regions.stripes) { delete f1.regions.leader; delete f1.regions.stripe; delete f1.regions.stripes; store.set("f1Regions", f1.regions); }
   $("#f1Cars").value = store.get("f1Cars", 22);
   $("#f1Cars").addEventListener("change", e => { store.set("f1Cars", f1Rows()); f1.st.order = null; f1.st.cand = null; });
   $$(".f1reg").forEach(b => b.addEventListener("click", () => {
