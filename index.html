@@ -324,8 +324,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "1.7";
+const APP_VERSION = "1.8";
 const CHANGELOG = [
+  { v: "1.8", date: "29 Nov 2026", items: ["Voice pitch mode: colour and brightness are now in sync. A light only flashes once the pitch of that same moment is known, so it can't flash in the previous voice's colour.", "After a pause, the colour jumps straight to the new voice instead of fading over from the old one.", "Pitch is measured twice as often in voice mode."] },
   { v: "1.7", date: "29 Nov 2026", items: ["Sound reactive: new colour mode \"By voice pitch\". It detects the speaker's voice pitch and spreads the full colour range over the human voice range, so different people get different colours.", "Adjustable voice range (default 85–350 Hz), with a live colour scale showing where the current voice lands.", "On phones, the top bar now scrolls away instead of covering a third of the screen."] },
   { v: "1.6", date: "29 Nov 2026", items: ["This \"What's new\" window: it appears once after each update.", "The app now notices when a newer version is online and offers a Reload button.", "Tap the version number in the top bar to see this list again."] },
   { v: "1.5", date: "29 Nov 2026", items: ["New Sound reactive effect: lights react to your microphone (voices, music).", "Adjustable sensitivity, fade-out and minimum light.", "Colour can follow the sound's pitch (bass = red … treble = violet), or use a fixed colour.", "Equaliser mode: each light follows its own frequency band."] },
@@ -858,15 +859,15 @@ const EFFECTS = [
       // per-channel state: env (0..1 output), peak (AGC reference in dB), hue
       const mk = () => ({ env: 0, peak: -50, hue: 0 });
       let main = mk(), bands = [], lastSplit = null;
-      const f0Hist = []; let voiceF0 = null, voiceHue = 0;
+      const f0Hist = []; let voiceF0 = null, voiceHue = 0, lastVoicedAt = -1e9, voicedNow = false;
       const voiceHueOf = (f, p) => { const lo = Math.min(p.voiceLo, p.voiceHi - 20), hi = Math.max(p.voiceHi, lo + 20); return clamp(Math.log(f / lo) / Math.log(hi / lo), 0, 1) * 300; };
       const sent = {};
       let last = performance.now(), lastViz = 0;
-      const level = (ch, dB, p, dt) => {
+      const level = (ch, dB, p, dt, canRise = true) => {
         ch.peak = Math.max(dB, Math.max(-60, ch.peak - 4 * dt));          // AGC: remember recent loudness, forget slowly
         const range = 12 + p.sens * 0.38;                                  // 12..50 dB window below the recent peak
         const v = dB < -85 ? 0 : clamp(1 - (ch.peak - dB) / range, 0, 1);
-        const target = v * v;                                              // perceptual curve: quiet stays subtle
+        const target = canRise ? v * v : Math.min(v * v, ch.env);         // perceptual curve: quiet stays subtle
         ch.env += (target - ch.env) * clamp(target > ch.env ? dt / 0.03 : dt / p.decay, 0, 1);
         return ch.env;
       };
@@ -881,15 +882,22 @@ const EFFECTS = [
         let num = 0, den = 0;
         for (let i = Math.floor(40 / hzPerBin); i < Math.min(freq.length, 8000 / hzPerBin); i++) { const m = Math.pow(10, freq[i] / 20); num += m * i * hzPerBin; den += m; }
         const centroid = den > 0 ? num / den : 200;
-        level(main, dB, p, dt);
-        if (main.env > 0.05) main.hue += (hueOf(centroid) - main.hue) * clamp(dt / 0.25, 0, 1);
         if (p.colorMode === "voice") {
-          // fundamental pitch of the voice; median of recent detections avoids octave jumps
+          // fundamental pitch of the voice for THIS moment
           const det = dB > -60 ? detectPitch(timeBuf, ac.sampleRate, 55, 1100) : null;
-          if (det && det.clarity > 0.82) { f0Hist.push(det.f); if (f0Hist.length > 11) f0Hist.shift(); voiceF0 = [...f0Hist].sort((a, b) => a - b)[f0Hist.length >> 1]; }
-          if (voiceF0) voiceHue += (voiceHueOf(voiceF0, p) - voiceHue) * clamp(dt / 0.35, 0, 1); // holds the last voice's colour between words
+          voicedNow = !!(det && det.clarity > 0.82);
+          if (voicedNow) {
+            if (now - lastVoicedAt > 150) f0Hist.length = 0;               // new phrase after a pause: forget the old voice
+            lastVoicedAt = now;
+            f0Hist.push(det.f); if (f0Hist.length > 3) f0Hist.shift();     // tiny median only against octave slips
+            voiceF0 = [...f0Hist].sort((a, b) => a - b)[f0Hist.length >> 1];
+            const target = voiceHueOf(voiceF0, p);
+            voiceHue = f0Hist.length === 1 ? target : voiceHue + (target - voiceHue) * clamp(dt / 0.05, 0, 1);
+          }
         }
-
+        // in voice mode the light may only brighten on a moment whose pitch (= colour) is known, so flash and colour stay in sync
+        level(main, dB, p, dt, p.colorMode !== "voice" || voicedNow);
+        if (main.env > 0.05) main.hue += (hueOf(centroid) - main.hue) * clamp(dt / 0.25, 0, 1);
         if (p.split !== lastSplit) { bands = ts.map(mk); lastSplit = p.split; }
         const edges = bandEdges(ts.length);
         if (p.split) ts.forEach((id, i) => { const b = bands[i]; level(b, bandPower(edges[i], edges[i + 1]), p, dt); b.hue = hueOf(Math.sqrt(edges[i] * edges[i + 1])); });
@@ -914,7 +922,7 @@ const EFFECTS = [
         c.status(dB < -85 ? "Listening… (very quiet)" : p.colorMode === "voice"
           ? `Listening · loudness ${Math.round(main.env * 100)}% · voice pitch ${voiceF0 ? "≈ " + Math.round(voiceF0) + " Hz" : "– (no voice yet)"}`
           : `Listening · loudness ${Math.round(main.env * 100)}% · sound centre ≈ ${Math.round(centroid)} Hz`);
-        await c.sleep(50);
+        await c.sleep(p.colorMode === "voice" ? 20 : 50);
       }
     } },
   { name: "Rainbow wave", desc: "Colors roll smoothly across your lights.", async run(c, ts) {
