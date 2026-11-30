@@ -383,8 +383,12 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
       <select id="alTarget"></select>
       <span class="muted">×</span><input type="number" id="alCount" min="1" max="6" style="width:60px">
       <span class="muted">colour</span><input type="number" id="alOn" min="50" max="2000" step="10" style="width:80px"><span class="muted">ms, between</span>
-      <input type="number" id="alOff" min="50" max="2000" step="10" style="width:80px"><span class="muted">ms</span>
-      <span class="muted">Flash at</span><input type="number" id="alBri" min="1" max="100" style="width:64px"><span class="muted">%, lights that are off at</span><input type="number" id="alOffBri" min="1" max="100" style="width:64px"><span class="muted">%</span>
+      <input type="number" id="alOff" min="50" max="2000" step="10" style="width:80px"><span class="muted">ms, fade in</span>
+      <input type="number" id="alFadeIn" min="0" max="1000" step="100" style="width:76px"><span class="muted">ms, out</span>
+      <input type="number" id="alFadeOut" min="0" max="1000" step="100" style="width:76px"><span class="muted">ms</span>
+      <div style="flex-basis:100%;height:0"></div>
+      <b>Brightness</b>
+      <span class="muted">flash at</span><input type="number" id="alBri" min="1" max="100" style="width:64px"><span class="muted">%, lights that are off at</span><input type="number" id="alOffBri" min="1" max="100" style="width:64px"><span class="muted">%</span>
       <div style="flex-basis:100%;height:0"></div>
       <span class="muted">The lights switch between the colour and how they are now, so the room never goes dark.</span>
     </div>
@@ -511,8 +515,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.9";
+const APP_VERSION = "3.0";
 const CHANGELOG = [
+  { v: "3.0", date: "30 Nov 2026", items: ["Alerts: softer flashes. Each flash fades in quickly (0.1 s) and back out a little slower (0.2 s), like light from a wall instead of a bare LED. Both fade times are adjustable."] },
   { v: "2.9", date: "30 Nov 2026", items: ["Alerts: the flash colour is at full brightness again (adjustable \"Flash at %\"), lights that are off still flash at 30%."] },
   { v: "2.8", date: "30 Nov 2026", items: ["Alerts: the flash no longer turns the room dark in between. The lights switch between the alert colour and how they were, keeping their brightness.", "Lights that are off flash at 30% (adjustable).", "Snappier: all lights switch at the same moment, with shorter steps (180 ms colour, 140 ms between). Download the helper config again and get the new hue_notify.py."] },
   { v: "2.7", date: "30 Nov 2026", items: ["Alerts: \"Claude needs input\" and \"Claude is done\" are now told apart by the hidden tag the Claude app puts on its notifications, not by guessing from the words. Download the helper config again to use it."] },
@@ -2830,8 +2835,8 @@ const ALERT_EVENTS = [
   { key: "claude-done", name: "Claude is done", desc: "Claude has finished a task", color: "#3cff6a" }
 ];
 const ALERT_KEYWORDS = "permission, approve, approval, allow, waiting, needs your, input, question, respond, confirm";
-const alertCfg = Object.assign({ target: "0", count: 2, onMs: 180, offMs: 140, bri: 100, offBri: 30, port: 7843, keywords: ALERT_KEYWORDS, events: {} }, store.get("alerts", {}));
-if (alertCfg.onMs === 350 && alertCfg.offMs === 250) { alertCfg.onMs = 180; alertCfg.offMs = 140; } // old defaults → snappier ones
+const alertCfg = Object.assign({ target: "0", count: 2, onMs: 200, offMs: 200, fadeIn: 100, fadeOut: 200, bri: 100, offBri: 30, port: 7843, keywords: ALERT_KEYWORDS, events: {} }, store.get("alerts", {}));
+if ((alertCfg.onMs === 350 && alertCfg.offMs === 250) || (alertCfg.onMs === 180 && alertCfg.offMs === 140)) { alertCfg.onMs = 200; alertCfg.offMs = 200; } // old defaults → current ones
 for (const e of ALERT_EVENTS) alertCfg.events[e.key] = Object.assign({ color: e.color, enabled: true }, alertCfg.events[e.key]);
 const saveAlerts = () => store.set("alerts", alertCfg);
 let alertFlashing = false, alertTargetsKey = "";
@@ -2906,6 +2911,7 @@ async function alertFlash(color, key = "test") {
     if (!ids.length) { toast("No lights in that target."); return; }
     const [r, g, b] = parseColor(color);
     const xy = rgbToXy(r, g, b, GAMUTS.C).map(v => Math.round(v * 1e4) / 1e4);
+    const fadeIn = Math.round(alertCfg.fadeIn / 100), fadeOut = Math.round(alertCfg.fadeOut / 100); // Hue works in 100 ms steps
     const onBri = clamp(Math.round(alertCfg.bri / 100 * 254), 1, 254), offBri = clamp(Math.round(alertCfg.offBri / 100 * 254), 1, 254);
     const now = {}, flash = {};
     for (const id of ids) {
@@ -2917,14 +2923,15 @@ async function alertFlash(color, key = "test") {
         else if (s.colormode === "ct" && s.ct != null) n.ct = s.ct;
         else if (s.colormode === "hs" && s.hue != null) { n.hue = s.hue; n.sat = s.sat ?? 254; }
       }
-      n.transitiontime = 0; now[id] = n;
-      const f = { on: true, transitiontime: 0 };
+      n.transitiontime = fadeOut; now[id] = n;
+      const f = { on: true, transitiontime: fadeIn };
       if (s.bri != null) f.bri = s.on ? onBri : offBri;
       if (s.xy) f.xy = xy;                               // white-only lamps just light up
       flash[id] = f;
     }
-    const baseId = await alertScene("now", ids, now);
-    const flashId = await alertScene(key, ids, flash);
+    // the fade time is part of the scene name, so changing it makes fresh scenes
+    const baseId = await alertScene(`now-${fadeOut}`, ids, now);
+    const flashId = await alertScene(`${key}-${fadeIn}`, ids, flash);
     for (let i = 0; i < alertCfg.count; i++) {
       await api("PUT", "/groups/0/action", { scene: flashId }); await wait(alertCfg.onMs);
       await api("PUT", "/groups/0/action", { scene: baseId });
@@ -2947,7 +2954,7 @@ function alertHelperConfig() {
     bridge: { ip: cfg.ip, user: cfg.user },
     port: alertCfg.port,
     target: t === "selected" ? { lights: alertTargetLights() } : { group: t },
-    flash: { count: alertCfg.count, on_ms: alertCfg.onMs, off_ms: alertCfg.offMs, brightness: alertCfg.bri, off_brightness: alertCfg.offBri },
+    flash: { count: alertCfg.count, on_ms: alertCfg.onMs, off_ms: alertCfg.offMs, fade_in_ms: alertCfg.fadeIn, fade_out_ms: alertCfg.fadeOut, brightness: alertCfg.bri, off_brightness: alertCfg.offBri },
     events: Object.fromEntries(ALERT_EVENTS.map(e => [e.key, { name: e.name, color: alertCfg.events[e.key].color, enabled: alertCfg.events[e.key].enabled }])),
     rules: [
       { app: "Discord", event: "discord" },
@@ -2962,7 +2969,7 @@ function alertHelperConfig() {
 function initAlerts() {
   renderAlertEvents(); renderAlertTargets();
   const num = (id, key, lo, hi) => { const el = $(id); el.value = alertCfg[key]; el.addEventListener("change", () => { alertCfg[key] = clamp(Math.round(+el.value || alertCfg[key]), lo, hi); el.value = alertCfg[key]; saveAlerts(); $("#alHooks").textContent = alertHooksJson(); }); };
-  num("#alCount", "count", 1, 6); num("#alOn", "onMs", 50, 2000); num("#alOff", "offMs", 50, 2000); num("#alOffBri", "offBri", 1, 100); num("#alBri", "bri", 1, 100); num("#alPort", "port", 1024, 65535);
+  num("#alCount", "count", 1, 6); num("#alOn", "onMs", 50, 2000); num("#alOff", "offMs", 50, 2000); num("#alOffBri", "offBri", 1, 100); num("#alBri", "bri", 1, 100); num("#alFadeIn", "fadeIn", 0, 1000); num("#alFadeOut", "fadeOut", 0, 1000); num("#alPort", "port", 1024, 65535);
   $("#alTarget").addEventListener("change", e => { alertCfg.target = e.target.value; saveAlerts(); });
   $("#alKeywords").value = alertCfg.keywords;
   $("#alKeywords").addEventListener("change", e => { alertCfg.keywords = e.target.value; saveAlerts(); });

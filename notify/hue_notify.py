@@ -57,8 +57,10 @@ def load_config():
     cfg.setdefault("target", {"group": "0"})
     cfg.setdefault("flash", {})
     cfg["flash"].setdefault("count", 2)
-    cfg["flash"].setdefault("on_ms", 180)
-    cfg["flash"].setdefault("off_ms", 140)
+    cfg["flash"].setdefault("on_ms", 200)
+    cfg["flash"].setdefault("off_ms", 200)
+    cfg["flash"].setdefault("fade_in_ms", 100)  # soft edges (Hue works in 100 ms steps)
+    cfg["flash"].setdefault("fade_out_ms", 200)
     cfg["flash"].setdefault("brightness", 100)  # % for lights that are on
     cfg["flash"].setdefault("off_brightness", 30)  # % for lights that are off when the flash starts
     cfg.setdefault("events", {})
@@ -232,6 +234,7 @@ class Flasher:
         xy = hex_to_xy(ev["color"])
         pct = lambda v: max(1, min(254, round(float(v) / 100 * 254)))
         on_bri, off_bri = pct(f["brightness"]), pct(f["off_brightness"])
+        fade_in, fade_out = (max(0, round(f[k] / 100)) for k in ("fade_in_ms", "fade_out_ms"))
         now, flash = {}, {}
         for i in ids:
             s = all_lights[i].get("state", {})
@@ -248,17 +251,18 @@ class Flasher:
                     b["hue"], b["sat"] = s["hue"], s.get("sat", 254)
             else:
                 b = {"on": False}
-            b["transitiontime"] = 0
+            b["transitiontime"] = fade_out
             now[i] = b
-            fl = {"on": True, "transitiontime": 0}
+            fl = {"on": True, "transitiontime": fade_in}
             if "bri" in s:
                 fl["bri"] = on_bri if s.get("on") else off_bri
             if "xy" in s:
                 fl["xy"] = xy  # white-only lamps just light up
             flash[i] = fl
 
-        base_id = self._write_scene("now", ids, now)
-        flash_id = self._write_scene(key, ids, flash)
+        # the fade time is part of the scene name, so changing it makes fresh scenes
+        base_id = self._write_scene(f"now-{fade_out}", ids, now)
+        flash_id = self._write_scene(f"{key}-{fade_in}", ids, flash)
         for n in range(int(f["count"])):
             self.bridge.put("/groups/0/action", {"scene": flash_id})
             time.sleep(f["on_ms"] / 1000)
