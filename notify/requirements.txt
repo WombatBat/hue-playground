@@ -1,0 +1,7 @@
+# Only needed for watching Windows notifications (Discord, Claude app). Hooks work without these.
+winrt-runtime
+winrt-Windows.UI.Notifications
+winrt-Windows.UI.Notifications.Management
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.ApplicationModel

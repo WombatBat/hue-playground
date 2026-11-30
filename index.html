@@ -186,6 +186,7 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
   <button data-tab="room3d">3D Room</button>
   <button data-tab="match">⚽ Match</button>
   <button data-tab="f1">🏁 F1</button>
+  <button data-tab="alerts">🔔 Alerts</button>
   <button data-tab="script">Script</button>
   <button data-tab="api">API</button>
 </nav>
@@ -376,6 +377,37 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
     </div>
   </section>
 
+  <section id="tab-alerts">
+    <div class="bar">
+      <b>Flash</b>
+      <select id="alTarget"></select>
+      <span class="muted">×</span><input type="number" id="alCount" min="1" max="6" style="width:60px">
+      <span class="muted">on</span><input type="number" id="alOn" min="100" max="2000" step="50" style="width:80px"><span class="muted">ms, off</span>
+      <input type="number" id="alOff" min="100" max="2000" step="50" style="width:80px"><span class="muted">ms</span>
+      <div class="spacer"></div>
+      <span class="muted">Each flash: full brightness in the colour, then off. Afterwards every light goes back to how it was.</span>
+    </div>
+    <div class="grid" id="alEvents"></div>
+    <h2>Connect it to your PC</h2>
+    <div class="card" style="font-size:13.5px">
+      <p style="margin-top:0">A web page can't see Discord or Claude notifications, so a small helper script runs on your Windows PC and flashes the lights for you. It's in the repo's <a style="color:var(--accent)" href="https://github.com/WombatBat/hue-playground/tree/main/notify" target="_blank" rel="noopener">notify folder</a>.</p>
+      <ol style="padding-left:20px;margin:0 0 12px">
+        <li>Download <code>hue_notify.py</code> and <code>requirements.txt</code> from that folder (or clone the repo).</li>
+        <li>Press <b>Download helper config</b> below and save <code>hue-notify.json</code> next to them. Download it again whenever you change something on this tab.</li>
+        <li>In that folder: <code>pip install -r requirements.txt</code>, then <code>python hue_notify.py --verbose</code>.</li>
+        <li>Once it works: <code>python hue_notify.py --autostart</code> to start it hidden with Windows.</li>
+      </ol>
+      <div class="row"><button class="primary" id="alDownload">Download helper config</button><span class="muted">Port</span><input type="number" id="alPort" min="1024" max="65535" style="width:90px"></div>
+      <h2>Telling the Claude notifications apart</h2>
+      <p class="muted" style="margin-top:0">A Claude notification containing any of these words counts as <b>needs input</b>; any other Claude notification counts as <b>done</b>. Run the helper with <code>--verbose</code> to see the exact texts and adjust.</p>
+      <input type="text" id="alKeywords" style="width:100%">
+      <h2>Claude Code (optional, exact)</h2>
+      <p class="muted" style="margin-top:0">Claude Code can ping the helper directly. Merge this into <code>%USERPROFILE%\.claude\settings.json</code>:</p>
+      <pre class="log" id="alHooks"></pre>
+      <div class="row" style="margin-top:8px"><button class="small" id="alCopyHooks">Copy</button></div>
+    </div>
+  </section>
+
   <section id="tab-script">
     <div class="bar">
       <select id="scriptPick"></select>
@@ -478,8 +510,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.4";
+const APP_VERSION = "2.5";
 const CHANGELOG = [
+  { v: "2.5", date: "30 Nov 2026", items: ["New 🔔 Alerts tab: your lights flash twice when a Discord notification arrives, and in two other colours when Claude needs your input or has finished a task.", "Pick the colours, which lights flash, how often and how fast, and try each one with Test.", "The flashing is done by a small helper on your PC (it reads the Windows notifications). The tab explains the setup and creates its settings file for you.", "Optional: Claude Code can tell the helper directly, the tab shows the snippet to paste."] },
   { v: "2.4", date: "29 Nov 2026", items: ["Match tab: new \"Read the score from my screen\" (PC). Share your entire screen and the app finds the TV score bar by itself, then flashes the scoring team's colours when a goal appears. Works for any competition, including the Ekstraklasa.", "Team colours for Ekstraklasa clubs are built in and can be changed with the colour pickers (remembered per team)."] },
   { v: "2.3", date: "29 Nov 2026", items: ["Match tab: removed the Ekstraklasa (ESPN has no Polish football data) and added Scotland, Turkey, Belgium, Austria, Spain/Italy/France second divisions and the Club World Cup. All competitions in the list are checked against ESPN.", "Clearer message when a competition has no data."] },
   { v: "2.2", date: "29 Nov 2026", items: ["F1: tuned to the real 2026 broadcast graphics. The tower is now read using the position numbers, so it stays correct when the SAFETY CAR / VSC box pushes the table down.", "Team colours now come from a built-in 2026 grid table (the tower shows logos, not colour stripes), and logos like Williams' \"W\" no longer confuse the name reading.", "Multi-line status boxes (\"VIRTUAL SAFETY CAR\") are read properly.", "Please re-mark the areas: ① timing tower from the P1 number to the end of the names (without the gaps column), ② status box, ③ lap counter."] },
@@ -902,7 +935,7 @@ function renderScenes() {
   $$("[data-scene]", el).forEach(b => b.addEventListener("click", () => activateScene(b.dataset.scene)));
 }
 
-function renderAll() { renderLights(); renderRooms(); renderScenes(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
+function renderAll() { renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
 
 /* ---------- run engine (effects + scripts share it) ---------- */
 class Stopped extends Error {}
@@ -2785,6 +2818,124 @@ $("#closeOverlay").addEventListener("click", () => $("#overlay").classList.remov
 $("#forgetBtn").addEventListener("click", () => { cfg = null; store.set("cfg", null); setStatus("", "Not connected"); setMsg("Forgotten. Pair again to reconnect."); });
 $("#bridgeBtn").addEventListener("click", () => openSetup());
 
+/* ---------- Alerts tab (Discord / Claude notifications, flashed by notify/hue_notify.py) ---------- */
+const ALERT_EVENTS = [
+  { key: "discord", name: "Discord", desc: "Any Discord notification", color: "#5865f2" },
+  { key: "claude-input", name: "Claude needs input", desc: "Claude asks a question or wants permission", color: "#ff8a00" },
+  { key: "claude-done", name: "Claude is done", desc: "Claude has finished a task", color: "#3cff6a" }
+];
+const ALERT_KEYWORDS = "permission, approve, approval, allow, waiting, needs your, input, question, respond, confirm";
+const alertCfg = Object.assign({ target: "0", count: 2, onMs: 350, offMs: 250, port: 7843, keywords: ALERT_KEYWORDS, events: {} }, store.get("alerts", {}));
+for (const e of ALERT_EVENTS) alertCfg.events[e.key] = Object.assign({ color: e.color, enabled: true }, alertCfg.events[e.key]);
+const saveAlerts = () => store.set("alerts", alertCfg);
+let alertFlashing = false, alertTargetsKey = "";
+
+function alertTargetLights() {
+  const t = alertCfg.target;
+  if (t === "selected") return [...selected].filter(id => data.lights[id]);
+  if (t === "0") return Object.keys(data.lights);
+  return (data.groups[t]?.lights || []).filter(id => data.lights[id]);
+}
+function renderAlertTargets() {
+  const sel = $("#alTarget"); if (!sel) return;
+  const rooms = roomIds();
+  const key = rooms.map(g => g + data.groups[g].name).join(",");
+  if (key === alertTargetsKey && sel.options.length) return;
+  alertTargetsKey = key;
+  sel.innerHTML = `<option value="0">All lights</option>` +
+    rooms.map(g => `<option value="${esc(g)}">${esc(data.groups[g].name)}${data.groups[g].type === "Room" ? "" : " (" + esc(data.groups[g].type) + ")"}</option>`).join("") +
+    `<option value="selected">Lights ticked on the Lights tab</option>`;
+  if (alertCfg.target !== "0" && alertCfg.target !== "selected" && !data.groups[alertCfg.target]) {
+    sel.insertAdjacentHTML("beforeend", `<option value="${esc(alertCfg.target)}">Group ${esc(alertCfg.target)}</option>`);
+  }
+  sel.value = alertCfg.target;
+}
+function renderAlertEvents() {
+  $("#alEvents").innerHTML = ALERT_EVENTS.map(e => {
+    const c = alertCfg.events[e.key];
+    return `<div class="card${c.enabled ? " on" : ""}" style="--c:${esc(c.color)}" data-ev="${e.key}"><div class="glow"></div>
+      <div class="top"><div class="swatch"></div><div class="title"><div class="name">${esc(e.name)}</div><div class="sub">${esc(e.desc)}</div></div>
+      <label class="switch"><input type="checkbox" data-k="enabled"${c.enabled ? " checked" : ""}><span></span></label></div>
+      <div class="row"><input type="color" data-k="color" value="${esc(c.color)}"><code>${esc(e.key)}</code><div class="spacer" style="flex:1"></div><button class="small" data-test>Test</button></div></div>`;
+  }).join("");
+  $$("#alEvents .card").forEach(card => {
+    const k = card.dataset.ev, c = alertCfg.events[k];
+    $("[data-k=enabled]", card).addEventListener("change", ev => { c.enabled = ev.target.checked; card.classList.toggle("on", c.enabled); saveAlerts(); });
+    $("[data-k=color]", card).addEventListener("input", ev => { c.color = ev.target.value; card.style.setProperty("--c", c.color); saveAlerts(); });
+    $("[data-test]", card).addEventListener("click", () => alertFlash(c.color));
+  });
+}
+async function alertFlash(color) {
+  if (!cfg) return openSetup();
+  if (alertFlashing) return;
+  alertFlashing = true;
+  try {
+    await refresh();
+    const ids = alertTargetLights();
+    if (!ids.length) { toast("No lights in that target."); return; }
+    const snap = Object.fromEntries(ids.map(id => [id, { ...data.lights[id].state }]));
+    const [r, g, b] = parseColor(color);
+    const on = { on: true, bri: 254, xy: rgbToXy(r, g, b, GAMUTS.C), transitiontime: 0 }, off = { on: false, transitiontime: 0 };
+    const group = alertCfg.target !== "selected";
+    const send = body => group ? api("PUT", `/groups/${alertCfg.target}/action`, body) : Promise.all(ids.map(id => api("PUT", `/lights/${id}/state`, body)));
+    for (let i = 0; i < alertCfg.count; i++) {
+      await send(on); await wait(alertCfg.onMs);
+      await send(off); await wait(alertCfg.offMs);
+    }
+    for (const [id, s] of Object.entries(snap)) {
+      if (!s.on) continue;
+      const body = { on: true, transitiontime: 2 };
+      if (s.bri != null) body.bri = s.bri;
+      if (s.colormode === "xy" && s.xy) body.xy = s.xy;
+      else if (s.colormode === "ct" && s.ct != null) body.ct = s.ct;
+      else if (s.colormode === "hs" && s.hue != null) { body.hue = s.hue; body.sat = s.sat ?? 254; }
+      await api("PUT", `/lights/${id}/state`, body); await wait(100);
+    }
+  } catch (e) { toast("Flash failed: " + e.message); }
+  finally { alertFlashing = false; setTimeout(refresh, 600); }
+}
+function alertHooksJson() {
+  const url = ev => `curl -s -m 2 http://127.0.0.1:${alertCfg.port}/flash/${ev} || true`;
+  return JSON.stringify({ hooks: {
+    Notification: [{ matcher: "permission_prompt|elicitation_dialog", hooks: [{ type: "command", command: url("claude-input") }] }],
+    Stop: [{ hooks: [{ type: "command", command: url("claude-done") }] }]
+  } }, null, 2);
+}
+function alertHelperConfig() {
+  const t = alertCfg.target;
+  const keywords = alertCfg.keywords.split(",").map(k => k.trim()).filter(Boolean);
+  return {
+    bridge: { ip: cfg.ip, user: cfg.user },
+    port: alertCfg.port,
+    target: t === "selected" ? { lights: alertTargetLights() } : { group: t },
+    flash: { count: alertCfg.count, on_ms: alertCfg.onMs, off_ms: alertCfg.offMs, brightness: 254 },
+    events: Object.fromEntries(ALERT_EVENTS.map(e => [e.key, { name: e.name, color: alertCfg.events[e.key].color, enabled: alertCfg.events[e.key].enabled }])),
+    rules: [
+      { app: "Discord", event: "discord" },
+      { app: "Claude", keywords, event: "claude-input" },
+      { app: "Claude", event: "claude-done" }
+    ]
+  };
+}
+function initAlerts() {
+  renderAlertEvents(); renderAlertTargets();
+  const num = (id, key, lo, hi) => { const el = $(id); el.value = alertCfg[key]; el.addEventListener("change", () => { alertCfg[key] = clamp(Math.round(+el.value || alertCfg[key]), lo, hi); el.value = alertCfg[key]; saveAlerts(); $("#alHooks").textContent = alertHooksJson(); }); };
+  num("#alCount", "count", 1, 6); num("#alOn", "onMs", 100, 2000); num("#alOff", "offMs", 100, 2000); num("#alPort", "port", 1024, 65535);
+  $("#alTarget").addEventListener("change", e => { alertCfg.target = e.target.value; saveAlerts(); });
+  $("#alKeywords").value = alertCfg.keywords;
+  $("#alKeywords").addEventListener("change", e => { alertCfg.keywords = e.target.value; saveAlerts(); });
+  $("#alHooks").textContent = alertHooksJson();
+  $("#alCopyHooks").addEventListener("click", async () => { try { await navigator.clipboard.writeText(alertHooksJson()); toastOk("Copied"); } catch { toast("Couldn't copy, select the text instead."); } });
+  $("#alDownload").addEventListener("click", () => {
+    if (!cfg) return openSetup();
+    if (alertCfg.target === "selected" && !alertTargetLights().length) return toast("Tick some lights on the Lights tab first.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(alertHelperConfig(), null, 2)], { type: "application/json" }));
+    a.download = "hue-notify.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+}
+
 /* ---------- header + global ---------- */
 $("#allOff").addEventListener("click", () => { stopCurrent(); queue.clear(); setGroup("0", { on: false }); setTimeout(refresh, 1200); });
 $("#allOn").addEventListener("click", () => { setGroup("0", { on: true }); setTimeout(refresh, 1200); });
@@ -2807,6 +2958,7 @@ initRoom3d();
 initMatch();
 initF1();
 initScreenScore();
+initAlerts();
 initVersioning();
 renderScriptPick();
 const savedTab = store.get("tab", "lights");
@@ -2814,7 +2966,7 @@ $(`#tabs button[data-tab="${savedTab}"]`)?.click();
 loadScript($("#scriptPick").value);
 if (cfg) { setStatus("", "Connecting…"); refresh(); } else openSetup();
 // keep in sync with other apps / switches, but not while an effect is hammering the lights
-setInterval(() => { if (cfg && !document.hidden && !current && !queue.size) refresh(); }, 5000);
+setInterval(() => { if (cfg && !document.hidden && !current && !queue.size && !alertFlashing) refresh(); }, 5000);
 </script>
 </body>
 </html>

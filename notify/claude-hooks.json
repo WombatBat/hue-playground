@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [{ "type": "command", "command": "curl -s -m 2 http://127.0.0.1:7843/flash/claude-input || true" }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "curl -s -m 2 http://127.0.0.1:7843/flash/claude-done || true" }]
+      }
+    ]
+  }
+}
