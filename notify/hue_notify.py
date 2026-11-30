@@ -57,9 +57,9 @@ def load_config():
     cfg.setdefault("target", {"group": "0"})
     cfg.setdefault("flash", {})
     cfg["flash"].setdefault("count", 2)
-    cfg["flash"].setdefault("on_ms", 350)
-    cfg["flash"].setdefault("off_ms", 250)
-    cfg["flash"].setdefault("brightness", 254)
+    cfg["flash"].setdefault("on_ms", 180)
+    cfg["flash"].setdefault("off_ms", 140)
+    cfg["flash"].setdefault("off_brightness", 30)  # % for lights that are off when the flash starts
     cfg.setdefault("events", {})
     cfg.setdefault("rules", [])
     return cfg
@@ -123,6 +123,8 @@ class Flasher:
         self.q = queue.Queue(maxsize=5)
         self.last = {}
         self.lock = threading.Lock()
+        self.scene_ids = {}
+        self.fresh = set()
         threading.Thread(target=self._worker, daemon=True).start()
 
     def request(self, event, source=""):
@@ -151,9 +153,10 @@ class Flasher:
         while True:
             event = self.q.get()
             try:
-                self.flash(self.cfg["events"][event])
+                self.flash(self.cfg["events"][event], event)
             except Exception as e:  # noqa: BLE001 - keep the helper alive
                 log("Flash failed:", e)
+                self.scene_ids.clear()  # look the scenes up again next time
             time.sleep(0.3)
 
     def _target_lights(self, all_lights):
@@ -166,18 +169,57 @@ class Flasher:
         g = self.bridge.call("GET", f"/groups/{gid}")
         return [i for i in g.get("lights", []) if i in all_lights]
 
-    def _send(self, ids, body):
-        t = self.cfg["target"]
-        if "lights" not in t:
-            self.bridge.put(f"/groups/{t.get('group', '0')}/action", body)
-            return
-        threads = [threading.Thread(target=self.bridge.put, args=(f"/lights/{i}/state", body)) for i in ids]
-        for th in threads:
-            th.start()
-        for th in threads:
-            th.join()
+    # Two hidden bridge scenes per flash: "the lights as they are now" and "the flash".
+    # Recalling a scene switches every light at once with one command, which keeps the
+    # flash snappy and in sync. Scene contents are only rewritten where they changed.
 
-    def flash(self, ev):
+    def _scene_id(self, key, ids):
+        name = f"hue-notify {key}"[:32]
+        sid = self.scene_ids.get(key)
+        if sid is None:
+            scenes = self.bridge.call("GET", "/scenes")
+            sid = next((k for k, v in scenes.items() if v.get("name") == name), None) if isinstance(scenes, dict) else None
+            if sid is None:
+                res = self.bridge.call("POST", "/scenes", {"name": name, "type": "LightScene", "lights": ids, "recycle": False})
+                sid = next((r["success"]["id"] for r in res if isinstance(r, dict) and "success" in r), None)
+                if sid is None:
+                    raise RuntimeError(f"couldn't create a scene: {res}")
+                self.fresh.add(sid)  # the bridge filled it with its own fade times: rewrite all
+            self.scene_ids[key] = sid
+        return sid
+
+    @staticmethod
+    def _same(have, want):
+        for k, v in want.items():
+            h = have.get(k)
+            if k == "xy":
+                if not h or abs(h[0] - v[0]) > 0.0006 or abs(h[1] - v[1]) > 0.0006:
+                    return False
+            elif k == "transitiontime":
+                continue  # not always echoed back
+            elif h != v:
+                return False
+        return True
+
+    def _write_scene(self, key, ids, states):
+        sid = self._scene_id(key, ids)
+        scene = self.bridge.call("GET", f"/scenes/{sid}")
+        if not isinstance(scene, dict) or "lights" not in scene:
+            self.scene_ids.pop(key, None)  # deleted meanwhile: make a new one
+            sid = self._scene_id(key, ids)
+            scene = self.bridge.call("GET", f"/scenes/{sid}")
+        if sorted(scene.get("lights", [])) != sorted(ids):
+            self.bridge.put(f"/scenes/{sid}", {"lights": ids})
+            scene["lightstates"] = {}
+        have = {} if sid in self.fresh else scene.get("lightstates", {})
+        self.fresh.discard(sid)
+        for i in ids:
+            if not self._same(have.get(i, {}), states[i]):
+                self.bridge.put(f"/scenes/{sid}/lightstates/{i}", states[i])
+                time.sleep(0.05)
+        return sid
+
+    def flash(self, ev, key="test"):
         f = self.cfg["flash"]
         all_lights = self.bridge.call("GET", "/lights")
         if not isinstance(all_lights, dict):
@@ -185,32 +227,42 @@ class Flasher:
         ids = self._target_lights(all_lights)
         if not ids:
             raise RuntimeError("no target lights found")
-        snap = {i: dict(all_lights[i].get("state", {})) for i in ids}
 
-        on = {"on": True, "bri": int(f["brightness"]), "xy": hex_to_xy(ev["color"]), "transitiontime": 0}
-        off = {"on": False, "transitiontime": 0}
-        for n in range(int(f["count"])):
-            self._send(ids, on)
-            time.sleep(f["on_ms"] / 1000)
-            self._send(ids, off)
-            time.sleep(f["off_ms"] / 1000)
-
-        # put every light back the way it was
-        for i, s in snap.items():
-            if not s.get("on"):
-                continue  # already off after the last flash
-            body = {"on": True, "transitiontime": 2}
+        xy = hex_to_xy(ev["color"])
+        off_bri = max(1, min(254, round(float(f["off_brightness"]) / 100 * 254)))
+        now, flash = {}, {}
+        for i in ids:
+            s = all_lights[i].get("state", {})
+            if s.get("on"):
+                b = {"on": True}
+                if "bri" in s:
+                    b["bri"] = s["bri"]
+                mode = s.get("colormode")
+                if mode == "xy" and "xy" in s:
+                    b["xy"] = [round(v, 4) for v in s["xy"]]
+                elif mode == "ct" and "ct" in s:
+                    b["ct"] = s["ct"]
+                elif mode == "hs" and "hue" in s:
+                    b["hue"], b["sat"] = s["hue"], s.get("sat", 254)
+            else:
+                b = {"on": False}
+            b["transitiontime"] = 0
+            now[i] = b
+            fl = {"on": True, "transitiontime": 0}
             if "bri" in s:
-                body["bri"] = s["bri"]
-            mode = s.get("colormode")
-            if mode == "xy" and "xy" in s:
-                body["xy"] = s["xy"]
-            elif mode == "ct" and "ct" in s:
-                body["ct"] = s["ct"]
-            elif mode == "hs" and "hue" in s:
-                body["hue"], body["sat"] = s["hue"], s.get("sat", 254)
-            self.bridge.put(f"/lights/{i}/state", body)
-            time.sleep(0.1)  # stay under ~10 commands/s
+                fl["bri"] = s["bri"] if s.get("on") else off_bri  # keep the current brightness
+            if "xy" in s:
+                fl["xy"] = xy  # white-only lamps just light up
+            flash[i] = fl
+
+        base_id = self._write_scene("now", ids, now)
+        flash_id = self._write_scene(key, ids, flash)
+        for n in range(int(f["count"])):
+            self.bridge.put("/groups/0/action", {"scene": flash_id})
+            time.sleep(f["on_ms"] / 1000)
+            self.bridge.put("/groups/0/action", {"scene": base_id})
+            if n < int(f["count"]) - 1:
+                time.sleep(f["off_ms"] / 1000)
 
 
 # ---------------------------------------------------------------- raw notification data (Windows' own database)
@@ -485,7 +537,7 @@ def main():
         ev = cfg["events"].get(args.test)
         if not ev:
             sys.exit(f"Unknown event. Known: {', '.join(cfg['events'])}")
-        flasher.flash(ev)
+        flasher.flash(ev, args.test)
         return
 
     try:
