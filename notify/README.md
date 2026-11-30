@@ -36,7 +36,7 @@ The helper reacts to Windows notifications, so they have to be turned on:
 
 Windows' notification API only gives the visible text, so the helper also reads each Claude notification's full raw data from Windows' own notification database (`%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`, read-only): button labels, button arguments, the click-through link, tag/group and scenario.
 
-If any *needs input* keyword (permission, approve, allow, waiting, question, …) appears in the text or in that extra data, it's `claude-input`, otherwise `claude-done`.
+The Claude app tags its notifications: `hub-awaiting-<id>` means Claude needs your input, `idle-<session>` means it finished. The config from the Alerts tab sorts by these tags first. Only notifications with neither tag fall back to words: if any *needs input* keyword (permission, approve, allow, waiting, question, …) appears in the text or in that extra data, it's `claude-input`, otherwise `claude-done`.
 
 To see what Claude's notifications really contain, let Claude ask something and finish something, leave the notifications in the Action Center, then run:
 
