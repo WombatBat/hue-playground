@@ -59,6 +59,7 @@ def load_config():
     cfg["flash"].setdefault("count", 2)
     cfg["flash"].setdefault("on_ms", 180)
     cfg["flash"].setdefault("off_ms", 140)
+    cfg["flash"].setdefault("brightness", 100)  # % for lights that are on
     cfg["flash"].setdefault("off_brightness", 30)  # % for lights that are off when the flash starts
     cfg.setdefault("events", {})
     cfg.setdefault("rules", [])
@@ -229,7 +230,8 @@ class Flasher:
             raise RuntimeError("no target lights found")
 
         xy = hex_to_xy(ev["color"])
-        off_bri = max(1, min(254, round(float(f["off_brightness"]) / 100 * 254)))
+        pct = lambda v: max(1, min(254, round(float(v) / 100 * 254)))
+        on_bri, off_bri = pct(f["brightness"]), pct(f["off_brightness"])
         now, flash = {}, {}
         for i in ids:
             s = all_lights[i].get("state", {})
@@ -250,7 +252,7 @@ class Flasher:
             now[i] = b
             fl = {"on": True, "transitiontime": 0}
             if "bri" in s:
-                fl["bri"] = s["bri"] if s.get("on") else off_bri  # keep the current brightness
+                fl["bri"] = on_bri if s.get("on") else off_bri
             if "xy" in s:
                 fl["xy"] = xy  # white-only lamps just light up
             flash[i] = fl
