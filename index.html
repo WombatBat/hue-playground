@@ -399,7 +399,7 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
       </ol>
       <div class="row"><button class="primary" id="alDownload">Download helper config</button><span class="muted">Port</span><input type="number" id="alPort" min="1024" max="65535" style="width:90px"></div>
       <h2>Telling the Claude notifications apart</h2>
-      <p class="muted" style="margin-top:0">A Claude notification containing any of these words counts as <b>needs input</b>; any other Claude notification counts as <b>done</b>. Run the helper with <code>--verbose</code> to see the exact texts and adjust.</p>
+      <p class="muted" style="margin-top:0">A Claude notification counts as <b>needs input</b> if any of these words appear in its text, its buttons (e.g. <i>Allow</i>), its click-through link or its tag; any other Claude notification counts as <b>done</b>. Run <code>python hue_notify.py --dump</code> to see everything recent Claude notifications contain, and adjust.</p>
       <input type="text" id="alKeywords" style="width:100%">
       <h2>Claude Code (optional, exact)</h2>
       <p class="muted" style="margin-top:0">Claude Code can ping the helper directly. Merge this into <code>%USERPROFILE%\.claude\settings.json</code>:</p>
@@ -510,8 +510,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "2.5";
+const APP_VERSION = "2.6";
 const CHANGELOG = [
+  { v: "2.6", date: "30 Nov 2026", items: ["Alerts: the helper now also looks at a notification's buttons, link and tag, not just its text, to tell \"Claude needs input\" from \"Claude is done\".", "New helper command python hue_notify.py --dump shows everything recent Claude notifications contain."] },
   { v: "2.5", date: "30 Nov 2026", items: ["New 🔔 Alerts tab: your lights flash twice when a Discord notification arrives, and in two other colours when Claude needs your input or has finished a task.", "Pick the colours, which lights flash, how often and how fast, and try each one with Test.", "The flashing is done by a small helper on your PC (it reads the Windows notifications). The tab explains the setup and creates its settings file for you.", "Optional: Claude Code can tell the helper directly, the tab shows the snippet to paste."] },
   { v: "2.4", date: "29 Nov 2026", items: ["Match tab: new \"Read the score from my screen\" (PC). Share your entire screen and the app finds the TV score bar by itself, then flashes the scoring team's colours when a goal appears. Works for any competition, including the Ekstraklasa.", "Team colours for Ekstraklasa clubs are built in and can be changed with the colour pickers (remembered per team)."] },
   { v: "2.3", date: "29 Nov 2026", items: ["Match tab: removed the Ekstraklasa (ESPN has no Polish football data) and added Scotland, Turkey, Belgium, Austria, Spain/Italy/France second divisions and the Club World Cup. All competitions in the list are checked against ESPN.", "Clearer message when a competition has no data."] },

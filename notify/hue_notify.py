@@ -14,6 +14,8 @@ Usage:
   python hue_notify.py                 run (Ctrl+C to quit)
   python hue_notify.py --verbose       also print every notification seen (to tune keywords)
   python hue_notify.py --test discord  flash one event and exit
+  python hue_notify.py --dump          show the raw data of recent Claude notifications (buttons, link, tag…)
+  python hue_notify.py --dump discord  same for another app
   python hue_notify.py --autostart     start silently with Windows (run again with --no-autostart to undo)
 """
 
@@ -23,6 +25,9 @@ import json
 import os
 import queue
 import re
+import shutil
+import sqlite3
+import tempfile
 import ssl
 import sys
 import threading
@@ -208,15 +213,121 @@ class Flasher:
             time.sleep(0.1)  # stay under ~10 commands/s
 
 
+# ---------------------------------------------------------------- raw notification data (Windows' own database)
+# The notification API only exposes the visible text. Windows also keeps the full toast XML
+# (buttons, click-through link, tag/group) in wpndatabase.db, which we read for extra clues.
+
+DB_PATH = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Microsoft\Windows\Notifications\wpndatabase.db")
+QUERY = """SELECT n.Id, h.PrimaryId, n.Payload, n.Tag, n."Group", n.ArrivalTime
+           FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId
+           ORDER BY n.ArrivalTime DESC LIMIT ?"""
+
+
+def read_db(limit=60):
+    if not os.path.exists(DB_PATH):
+        return []
+    try:
+        con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=1)
+        rows = con.execute(QUERY, (limit,)).fetchall()
+        con.close()
+    except sqlite3.Error:
+        tmp = tempfile.mkdtemp()  # database busy: read a copy instead
+        try:
+            for ext in ("", "-wal", "-shm"):
+                if os.path.exists(DB_PATH + ext):
+                    shutil.copy2(DB_PATH + ext, os.path.join(tmp, "wpn.db" + ext))
+            con = sqlite3.connect(os.path.join(tmp, "wpn.db"))
+            rows = con.execute(QUERY, (limit,)).fetchall()
+            con.close()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    out = []
+    for nid, app_id, payload, tag, group, arrival in rows:
+        xml = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload or "")
+        out.append({"id": nid, "app_id": app_id or "", "xml": xml, "tag": tag or "", "group": group or "", "arrival": arrival})
+    return out
+
+
+def unescape(t):
+    return t.replace("&quot;", '"').replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def payload_info(row):
+    xml = row["xml"]
+    launch = re.search(r'<toast[^>]*\slaunch="([^"]*)"', xml)
+    return {
+        "texts": [unescape(t) for t in re.findall(r"<text[^>]*>(.*?)</text>", xml, re.S)],
+        "buttons": [unescape(b) for b in re.findall(r'<action[^>]*\scontent="([^"]*)"', xml)],
+        "args": [unescape(a) for a in re.findall(r'<action[^>]*\sarguments="([^"]*)"', xml)],
+        "launch": unescape(launch.group(1)) if launch else "",
+        "scenario": (re.search(r'<toast[^>]*\sscenario="([^"]*)"', xml) or [None, ""])[1],
+        "tag": row["tag"], "group": row["group"], "app_id": row["app_id"],
+    }
+
+
+def extra_for(nid, text):
+    """Raw extras of the notification the API just reported (matched by id, else by text)."""
+    try:
+        rows = read_db()
+    except Exception:  # noqa: BLE001
+        return None
+    first = text.split(" | ")[0].strip()
+    row = next((r for r in rows if r["id"] == nid), None)
+    if row is None and first:
+        row = next((r for r in rows if first in unescape(r["xml"])), None)
+    return payload_info(row) if row else None
+
+
+def extra_text(info):
+    if not info:
+        return ""
+    parts = info["buttons"] + info["args"] + [info["launch"], info["tag"], info["group"], info["scenario"]]
+    return " ".join(p for p in parts if p)
+
+
+def filetime(ft):
+    try:
+        return time.strftime("%d.%m. %H:%M:%S", time.localtime(int(ft) / 1e7 - 11644473600))
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def dump(app_filter):
+    try:
+        rows = read_db(300)
+    except Exception as e:  # noqa: BLE001
+        sys.exit(f"Couldn't read {DB_PATH}: {e}")
+    rows = [r for r in rows if app_filter.lower() in r["app_id"].lower()][:10]
+    if not rows:
+        sys.exit(f"No notifications from '{app_filter}' in Windows' notification list right now.\n"
+                 "(Dismissed ones are gone - let Claude ask something / finish something and run this again.)")
+    for r in rows:
+        i = payload_info(r)
+        print("=" * 70)
+        print(f"{filetime(r['arrival'])}   app: {r['app_id']}")
+        print("  text:    ", " | ".join(i["texts"]))
+        print("  buttons: ", ", ".join(i["buttons"]) or "-")
+        print("  button args:", ", ".join(i["args"]) or "-")
+        print("  launch:  ", i["launch"] or "-")
+        print("  tag/group:", i["tag"] or "-", "/", i["group"] or "-", "  scenario:", i["scenario"] or "-")
+        print("  raw xml: ", r["xml"][:1500])
+    print("=" * 70)
+    print("Copy this output to Claude to set up exact rules.")
+
+
 # ---------------------------------------------------------------- matching
 
-def match_rule(rules, app, text):
-    a, t = app.lower(), text.lower()
+def match_rule(rules, app, text, extra=""):
+    """First matching rule wins. "keywords" are searched in the visible text and in the
+    extras (button labels, click-through link, tag/group); "pattern" is a regex on the same."""
+    a, t = app.lower(), (text + " " + extra).lower()
     for r in rules:
         if r.get("app", "").lower() not in a:
             continue
         kws = [k.strip().lower() for k in r.get("keywords", []) if k.strip()]
         if kws and not any(re.search(r"\b" + re.escape(k), t) for k in kws):
+            continue
+        if r.get("pattern") and not re.search(r["pattern"], text + " " + extra, re.I):
             continue
         return r["event"]
     return None
@@ -306,9 +417,12 @@ async def watch_toasts(flasher, rules):
                 if first:
                     continue  # don't flash for whatever was already in the Action Center
                 app, text = describe(n, Bindings)
-                event = match_rule(rules, app, text)
+                extra = ""
+                if any(r.get("app", "").lower() in app.lower() and (r.get("keywords") or r.get("pattern")) for r in rules):
+                    extra = extra_text(extra_for(n.id, text))  # only needed where rules look beyond the app name
+                event = match_rule(rules, app, text, extra)
                 if VERBOSE or event:
-                    log(f"Notification from {app}: {text[:120]!r} -> {event or 'ignored'}")
+                    log(f"Notification from {app}: {text[:120]!r}" + (f" [{extra[:160]}]" if extra else "") + f" -> {event or 'ignored'}")
                 if event:
                     flasher.request(event, app)
             seen = current  # ids are never reused, so dismissed ones can be forgotten
@@ -350,10 +464,15 @@ def main():
     p = argparse.ArgumentParser(description="Flash Hue lights on Discord / Claude notifications.")
     p.add_argument("--verbose", action="store_true", help="print every notification seen")
     p.add_argument("--test", metavar="EVENT", help="flash one event (e.g. discord, claude-input, claude-done) and exit")
+    p.add_argument("--dump", nargs="?", const="claude", metavar="APP", help="show raw data of recent notifications from an app (default: claude)")
     p.add_argument("--autostart", action="store_true", help="start with Windows")
     p.add_argument("--no-autostart", action="store_true", help="stop starting with Windows")
     args = p.parse_args()
     VERBOSE = args.verbose
+
+    if args.dump:
+        dump(args.dump)
+        return
 
     if args.autostart or args.no_autostart:
         set_autostart(args.autostart)

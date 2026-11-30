@@ -34,7 +34,17 @@ The helper reacts to Windows notifications, so they have to be turned on:
 
 ## Telling "needs input" from "done"
 
-Claude app notifications are sorted by text: if the notification contains one of the *needs input* keywords (permission, approve, waiting, input, question, …) it's `claude-input`, otherwise `claude-done`. Run with `--verbose` to see every notification and how it was sorted, and change the keywords in the Alerts tab (then download the config again).
+Windows' notification API only gives the visible text, so the helper also reads each Claude notification's full raw data from Windows' own notification database (`%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`, read-only): button labels, button arguments, the click-through link, tag/group and scenario.
+
+If any *needs input* keyword (permission, approve, allow, waiting, question, …) appears in the text or in that extra data, it's `claude-input`, otherwise `claude-done`.
+
+To see what Claude's notifications really contain, let Claude ask something and finish something, leave the notifications in the Action Center, then run:
+
+```
+python hue_notify.py --dump
+```
+
+It prints the text, buttons, link, tag/group and raw XML of the last 10 Claude notifications. Use what tells them apart as keywords in the Alerts tab, or add a `"pattern"` (regex) to a rule in `hue-notify.json`, e.g. `{ "app": "Claude", "pattern": "Allow", "event": "claude-input" }`. `--verbose` shows the same extras live for each notification and how it was sorted.
 
 ## Claude Code (optional, exact)
 
