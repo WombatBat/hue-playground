@@ -516,8 +516,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.1";
+const APP_VERSION = "3.2";
 const CHANGELOG = [
+  { v: "3.2", date: "7 Dec 2026", items: ["Hyperspace: new option \"Add black (off) to the cycle\". The tunnel gets dark gaps that roll past you, and lights switch fully off in them. The star streaks still flash through the dark. Off by default, and \"Reset to defaults\" turns it off again."] },
   { v: "3.1", date: "7 Dec 2026", items: ["New 🚀 Hyperspace effect: jump to lightspeed like in Star Wars. White star streaks rush past through a glowing blue tunnel, using the lights you placed on the 3D Room tab.", "The streaks travel through your room in a direction you choose (Direction, plus Up / down). Lights in front of you light up first. An arrow in the 3D room shows the direction while you change it and while the effect runs.", "Adjustable speed, brightness, tunnel colour and streak colour (Star Wars blue and white by default), and an optional \"jump to lightspeed\" start where the stars stretch into streaks.", "\"Reset to defaults\" puts all Hyperspace settings back. The settings are on the Effects tab and also next to the 3D room."] },
   { v: "3.0", date: "30 Nov 2026", items: ["Alerts: softer flashes. Each flash fades in quickly (0.1 s) and back out a little slower (0.2 s), like light from a wall instead of a bare LED. Both fade times are adjustable."] },
   { v: "2.9", date: "30 Nov 2026", items: ["Alerts: the flash colour is at full brightness again (adjustable \"Flash at %\"), lights that are off still flash at 30%."] },
@@ -1225,7 +1226,8 @@ const EFFECTS = [
       { key: "tilt", label: "Up / down", type: "range", min: -90, max: 90, step: 15, value: 0, unit: "°" },
       { key: "tunnel", label: "Tunnel colour", type: "color", value: "#5f9dff" },
       { key: "streak", label: "Streak colour", type: "color", value: "#e6f0ff" },
-      { key: "jump", label: "Jump to lightspeed when starting (stars stretch into streaks)", type: "checkbox", value: true }
+      { key: "jump", label: "Jump to lightspeed when starting (stars stretch into streaks)", type: "checkbox", value: true },
+      { key: "black", label: "Add black (off) to the cycle: the tunnel has dark gaps where lights switch off", type: "checkbox", value: false }
     ],
     async run(c) {
       const ids = placedIds().filter(id => data.lights[id].state?.reachable !== false);
@@ -1240,7 +1242,10 @@ const EFFECTS = [
         if (hasColor(L)) s.color = toHex(...rgb); else if (hasCt(L)) s.ct = ctRange(L)[0]; // white-only lights: coolest white
         return s;
       };
-      const send = (id, rgb, bri, tt) => { const s = stateFor(id, rgb, bri); if (tt != null) s.transitiontime = tt; c.set(id, s); sent[id] = { rgb, bri: s.bri }; };
+      const send = (id, rgb, bri, tt) => {
+        if (bri == null) { c.set(id, { on: false, transitiontime: tt ?? 2 }); sent[id] = { off: true }; return; }  // black
+        const s = stateFor(id, rgb, bri); if (tt != null) s.transitiontime = tt; c.set(id, s); sent[id] = { rgb, bri: s.bri };
+      };
       // each light's position along the travel axis (s) and across it (a, b)
       const coords = p => {
         const { w, d, h } = layout.room, ctr = [w / 2, h / 2, d / 2], f = hyperDir(p);
@@ -1292,7 +1297,8 @@ const EFFECTS = [
           shimmer[id] = clamp(ou(shimmer[id], 1.2, 0.9, dt), -1, 1);
           // the tunnel: a soft glow with ripples rolling backwards past you
           const ripple = Math.sin(2 * Math.PI * (o.s / 2.2 + t * vel / 2.2));
-          const base = clamp(0.42 + 0.12 * ripple + 0.12 * shimmer[id], 0.15, 0.7);
+          // with black on, the ripple's troughs drop to nothing, so dark gaps roll past between the blue
+          const base = p.black ? clamp(0.12 + 0.62 * ripple + 0.1 * shimmer[id], 0, 0.75) : clamp(0.42 + 0.12 * ripple + 0.12 * shimmer[id], 0.15, 0.7);
           let miss = 1;
           for (const st of streaks) {
             const ds = (o.s - st.s) / len, dl = Math.hypot(o.a - st.a, o.b - st.b) / 0.9;
@@ -1300,9 +1306,10 @@ const EFFECTS = [
           }
           const hit = 1 - miss, level = base * (1 - hit) + hit;
           const rgb = tun.map((x, j) => x + (stk[j] - x) * hit), bri = Math.max(1, level * B(p));
-          const sv = sent[id];
-          const score = !sv ? 999 : Math.abs(sv.bri - bri) + (Math.abs(sv.rgb[0] - rgb[0]) + Math.abs(sv.rgb[1] - rgb[1]) + Math.abs(sv.rgb[2] - rgb[2])) / 6;
-          if (score > bestScore) { bestScore = score; best = { id, rgb, bri }; }
+          const sv = sent[id], off = p.black && level < 0.06;
+          const score = !sv ? 999 : off ? (sv.off ? 0 : 60) : sv.off ? 60 + bri / 4
+            : Math.abs(sv.bri - bri) + (Math.abs(sv.rgb[0] - rgb[0]) + Math.abs(sv.rgb[1] - rgb[1]) + Math.abs(sv.rgb[2] - rgb[2])) / 6;
+          if (score > bestScore) { bestScore = score; best = { id, rgb, bri: off ? null : bri }; }
         }
         if (best) send(best.id, best.rgb, best.bri);
         await c.sleep(100);
