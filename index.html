@@ -392,6 +392,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
       <span class="muted">flash at</span><input type="number" id="alBri" min="1" max="100" style="width:64px"><span class="muted">%, lights that are off at</span><input type="number" id="alOffBri" min="1" max="100" style="width:64px"><span class="muted">%</span>
       <div style="flex-basis:100%;height:0"></div>
       <span class="muted">The lights switch between the colour and how they are now, so the room never goes dark.</span>
+      <div style="flex-basis:100%;height:0"></div>
+      <b>Lights</b><span class="muted">tap a light to add or remove it, tap a room name for the whole room</span>
+      <div id="alLights" style="flex-basis:100%"></div>
     </div>
     <div class="grid" id="alEvents"></div>
     <h2>Connect it to your PC</h2>
@@ -516,8 +519,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.2";
+const APP_VERSION = "3.3";
 const CHANGELOG = [
+  { v: "3.3", date: "7 Dec 2026", items: ["Alerts: choose exactly which lights flash. The Alerts tab now lists your lights by room: tap a light to add or remove it, or tap a room name to switch the whole room. The list always shows which lights the flash uses right now.", "Download the helper config again afterwards so the PC helper uses the new choice too."] },
   { v: "3.2", date: "7 Dec 2026", items: ["Hyperspace: new option \"Add black (off) to the cycle\". The tunnel gets dark gaps that roll past you, and lights switch fully off in them. The star streaks still flash through the dark. Off by default, and \"Reset to defaults\" turns it off again."] },
   { v: "3.1", date: "7 Dec 2026", items: ["New 🚀 Hyperspace effect: jump to lightspeed like in Star Wars. White star streaks rush past through a glowing blue tunnel, using the lights you placed on the 3D Room tab.", "The streaks travel through your room in a direction you choose (Direction, plus Up / down). Lights in front of you light up first. An arrow in the 3D room shows the direction while you change it and while the effect runs.", "Adjustable speed, brightness, tunnel colour and streak colour (Star Wars blue and white by default), and an optional \"jump to lightspeed\" start where the stars stretch into streaks.", "\"Reset to defaults\" puts all Hyperspace settings back. The settings are on the Effects tab and also next to the 3D room."] },
   { v: "3.0", date: "30 Nov 2026", items: ["Alerts: softer flashes. Each flash fades in quickly (0.1 s) and back out a little slower (0.2 s), like light from a wall instead of a bare LED. Both fade times are adjustable."] },
@@ -948,7 +952,7 @@ function renderScenes() {
   $$("[data-scene]", el).forEach(b => b.addEventListener("click", () => activateScene(b.dataset.scene)));
 }
 
-function renderAll() { renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
+function renderAll() { renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); renderAlertLights(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
 
 /* ---------- run engine (effects + scripts share it) ---------- */
 class Stopped extends Error {}
@@ -2976,7 +2980,7 @@ const ALERT_EVENTS = [
   { key: "claude-done", name: "Claude is done", desc: "Claude has finished a task", color: "#3cff6a" }
 ];
 const ALERT_KEYWORDS = "permission, approve, approval, allow, waiting, needs your, input, question, respond, confirm";
-const alertCfg = Object.assign({ target: "0", count: 2, onMs: 200, offMs: 200, fadeIn: 100, fadeOut: 200, bri: 100, offBri: 30, port: 7843, keywords: ALERT_KEYWORDS, events: {} }, store.get("alerts", {}));
+const alertCfg = Object.assign({ target: "0", lights: [], count: 2, onMs: 200, offMs: 200, fadeIn: 100, fadeOut: 200, bri: 100, offBri: 30, port: 7843, keywords: ALERT_KEYWORDS, events: {} }, store.get("alerts", {}));
 if ((alertCfg.onMs === 350 && alertCfg.offMs === 250) || (alertCfg.onMs === 180 && alertCfg.offMs === 140)) { alertCfg.onMs = 200; alertCfg.offMs = 200; } // old defaults → current ones
 for (const e of ALERT_EVENTS) alertCfg.events[e.key] = Object.assign({ color: e.color, enabled: true }, alertCfg.events[e.key]);
 const saveAlerts = () => store.set("alerts", alertCfg);
@@ -2985,6 +2989,7 @@ let alertFlashing = false, alertTargetsKey = "";
 function alertTargetLights() {
   const t = alertCfg.target;
   if (t === "selected") return [...selected].filter(id => data.lights[id]);
+  if (t === "custom") return alertCfg.lights.filter(id => data.lights[id]);
   if (t === "0") return Object.keys(data.lights);
   return (data.groups[t]?.lights || []).filter(id => data.lights[id]);
 }
@@ -2996,11 +3001,42 @@ function renderAlertTargets() {
   alertTargetsKey = key;
   sel.innerHTML = `<option value="0">All lights</option>` +
     rooms.map(g => `<option value="${esc(g)}">${esc(data.groups[g].name)}${data.groups[g].type === "Room" ? "" : " (" + esc(data.groups[g].type) + ")"}</option>`).join("") +
-    `<option value="selected">Lights ticked on the Lights tab</option>`;
-  if (alertCfg.target !== "0" && alertCfg.target !== "selected" && !data.groups[alertCfg.target]) {
+    `<option value="selected">Lights ticked on the Lights tab</option>` +
+    `<option value="custom">Lights chosen below</option>`;
+  if (!["0", "selected", "custom"].includes(alertCfg.target) && !data.groups[alertCfg.target]) {
     sel.insertAdjacentHTML("beforeend", `<option value="${esc(alertCfg.target)}">Group ${esc(alertCfg.target)}</option>`);
   }
   sel.value = alertCfg.target;
+}
+/* Light picker: shows which lights the current target flashes. Tapping a light or a room
+   switches the target to "Lights chosen below", starting from what was flashing before. */
+function renderAlertLights() {
+  const box = $("#alLights"); if (!box) return;
+  if (!Object.keys(data.lights).length) { box.innerHTML = `<span class="muted">Connect to your bridge to see your lights.</span>`; return; }
+  const on = new Set(alertTargetLights());
+  const byName = (a, b) => (data.lights[a].name || "").localeCompare(data.lights[b].name || "");
+  const inRoom = new Set();
+  const sections = roomIds().filter(g => data.groups[g].type === "Room").map(g => {
+    const ids = (data.groups[g].lights || []).filter(id => data.lights[id]).sort(byName);
+    ids.forEach(id => inRoom.add(id));
+    return { g, name: data.groups[g].name, ids };
+  }).filter(r => r.ids.length);
+  const rest = Object.keys(data.lights).filter(id => !inRoom.has(id)).sort(byName);
+  if (rest.length) sections.push({ g: "", name: sections.length ? "Other lights" : "Lights", ids: rest });
+  box.innerHTML = sections.map(r => {
+    const all = r.ids.every(id => on.has(id));
+    return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px">
+      <span class="chip${all ? " on" : ""}" data-room="${esc(r.ids.join(","))}" style="font-weight:600">${esc(r.name)}</span>
+      ${r.ids.map(id => `<span class="chip${on.has(id) ? " on" : ""}" data-light="${esc(id)}">${esc(data.lights[id].name || "Light " + id)}</span>`).join("")}
+    </div>`;
+  }).join("") + `<div class="muted" style="margin-top:8px">${on.size} of ${Object.keys(data.lights).length} lights flash.</div>`;
+}
+function alertPickLights(ids, add) {
+  const cur = new Set(alertTargetLights());
+  ids.forEach(id => add ? cur.add(id) : cur.delete(id));
+  alertCfg.target = "custom"; alertCfg.lights = [...cur];
+  $("#alTarget").value = "custom";
+  saveAlerts(); renderAlertLights();
 }
 function renderAlertEvents() {
   $("#alEvents").innerHTML = ALERT_EVENTS.map(e => {
@@ -3094,7 +3130,7 @@ function alertHelperConfig() {
   return {
     bridge: { ip: cfg.ip, user: cfg.user },
     port: alertCfg.port,
-    target: t === "selected" ? { lights: alertTargetLights() } : { group: t },
+    target: t === "selected" || t === "custom" ? { lights: alertTargetLights() } : { group: t },
     flash: { count: alertCfg.count, on_ms: alertCfg.onMs, off_ms: alertCfg.offMs, fade_in_ms: alertCfg.fadeIn, fade_out_ms: alertCfg.fadeOut, brightness: alertCfg.bri, off_brightness: alertCfg.offBri },
     events: Object.fromEntries(ALERT_EVENTS.map(e => [e.key, { name: e.name, color: alertCfg.events[e.key].color, enabled: alertCfg.events[e.key].enabled }])),
     rules: [
@@ -3108,17 +3144,25 @@ function alertHelperConfig() {
   };
 }
 function initAlerts() {
-  renderAlertEvents(); renderAlertTargets();
+  renderAlertEvents(); renderAlertTargets(); renderAlertLights();
   const num = (id, key, lo, hi) => { const el = $(id); el.value = alertCfg[key]; el.addEventListener("change", () => { alertCfg[key] = clamp(Math.round(+el.value || alertCfg[key]), lo, hi); el.value = alertCfg[key]; saveAlerts(); $("#alHooks").textContent = alertHooksJson(); }); };
   num("#alCount", "count", 1, 6); num("#alOn", "onMs", 50, 2000); num("#alOff", "offMs", 50, 2000); num("#alOffBri", "offBri", 1, 100); num("#alBri", "bri", 1, 100); num("#alFadeIn", "fadeIn", 0, 1000); num("#alFadeOut", "fadeOut", 0, 1000); num("#alPort", "port", 1024, 65535);
-  $("#alTarget").addEventListener("change", e => { alertCfg.target = e.target.value; saveAlerts(); });
+  $("#alTarget").addEventListener("change", e => {
+    if (e.target.value === "custom" && !alertCfg.lights.length) alertCfg.lights = alertTargetLights(); // start from what flashed so far
+    alertCfg.target = e.target.value; saveAlerts(); renderAlertLights();
+  });
+  $("#alLights").addEventListener("click", e => {
+    const chip = e.target.closest(".chip"); if (!chip) return;
+    if (chip.dataset.light) alertPickLights([chip.dataset.light], !chip.classList.contains("on"));
+    else if (chip.dataset.room) alertPickLights(chip.dataset.room.split(","), !chip.classList.contains("on"));
+  });
   $("#alKeywords").value = alertCfg.keywords;
   $("#alKeywords").addEventListener("change", e => { alertCfg.keywords = e.target.value; saveAlerts(); });
   $("#alHooks").textContent = alertHooksJson();
   $("#alCopyHooks").addEventListener("click", async () => { try { await navigator.clipboard.writeText(alertHooksJson()); toastOk("Copied"); } catch { toast("Couldn't copy, select the text instead."); } });
   $("#alDownload").addEventListener("click", () => {
     if (!cfg) return openSetup();
-    if (alertCfg.target === "selected" && !alertTargetLights().length) return toast("Tick some lights on the Lights tab first.");
+    if (!alertTargetLights().length) return toast(alertCfg.target === "selected" ? "Tick some lights on the Lights tab first." : "Choose at least one light to flash.");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(alertHelperConfig(), null, 2)], { type: "application/json" }));
     a.download = "hue-notify.json"; a.click();
