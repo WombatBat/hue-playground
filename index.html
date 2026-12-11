@@ -161,6 +161,12 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 #updText{white-space:nowrap}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(80px);background:#2a1418;border:1px solid #5a2a31;color:#ffc2c8;padding:10px 16px;border-radius:12px;transition:transform .25s,opacity .25s;opacity:0;pointer-events:none;z-index:60;max-width:90vw}
 #toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+#nightScreen{position:fixed;inset:0;z-index:80;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#2a2a2a;font-size:13px;text-align:center;padding:20px;user-select:none;-webkit-user-select:none}
+#nightScreen.show{display:flex}
+#nightScreen .nsCtl{display:none;flex-direction:column;align-items:center;gap:12px}
+#nightScreen.ctl .nsCtl{display:flex}
+#nightScreen.ctl .nsHint{display:none}
+#nightScreen button{background:#0c0c0c;border-color:#1e1e1e;color:#5a5a5a}
 .empty{color:var(--muted);padding:30px;text-align:center;border:1px dashed var(--line);border-radius:var(--r)}
 </style>
 </head>
@@ -507,6 +513,7 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
   </div>
 </div>
 <div id="toast"></div>
+<div id="nightScreen"><div class="nsHint">Sleep mode · tap to show controls</div><div class="nsCtl"><div id="nsText">Sleep mode</div><div class="row"><button id="nsStop">Stop sleep mode</button><button id="nsHide">Keep the screen black</button></div></div></div>
 <div id="whatsNew" class="wn-overlay">
   <div class="modal">
     <h3 id="wnTitle">Updated!</h3>
@@ -519,8 +526,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.3";
+const APP_VERSION = "3.4";
 const CHANGELOG = [
+  { v: "3.4", date: "11 Dec 2026", items: ["New 🌙 Sleep mode on the Effects tab: lie in a dark room and watch (or feel, with eyes closed) slow, dim breaths of warm light. One light at a time glows up and fades back into darkness, about five breaths a minute, each from a different light, with the colour drifting gently.", "Works in one room only: pick the room on the card before you start. Other rooms and the Lights tab selection are left alone.", "Colours: Ember (amber, peach, soft rose; the default), Deep red, or Dusk. Brightness, breath length and the dark pause between breaths are adjustable.", "Sleep timer (30 min by default): the breaths slowly get longer and dimmer, then the room stays dark. Stopping also leaves the lights off.", "While it runs, the phone screen turns fully black but stays awake so the effect keeps going. Tap the black screen to show the Stop button."] },
   { v: "3.3", date: "7 Dec 2026", items: ["Alerts: choose exactly which lights flash. The Alerts tab now lists your lights by room: tap a light to add or remove it, or tap a room name to switch the whole room. The list always shows which lights the flash uses right now.", "Download the helper config again afterwards so the PC helper uses the new choice too."] },
   { v: "3.2", date: "7 Dec 2026", items: ["Hyperspace: new option \"Add black (off) to the cycle\". The tunnel gets dark gaps that roll past you, and lights switch fully off in them. The star streaks still flash through the dark. Off by default, and \"Reset to defaults\" turns it off again."] },
   { v: "3.1", date: "7 Dec 2026", items: ["New 🚀 Hyperspace effect: jump to lightspeed like in Star Wars. White star streaks rush past through a glowing blue tunnel, using the lights you placed on the 3D Room tab.", "The streaks travel through your room in a direction you choose (Direction, plus Up / down). Lights in front of you light up first. An arrow in the 3D room shows the direction while you change it and while the effect runs.", "Adjustable speed, brightness, tunnel colour and streak colour (Star Wars blue and white by default), and an optional \"jump to lightspeed\" start where the stars stretch into streaks.", "\"Reset to defaults\" puts all Hyperspace settings back. The settings are on the Effects tab and also next to the 3D room."] },
@@ -952,7 +960,7 @@ function renderScenes() {
   $$("[data-scene]", el).forEach(b => b.addEventListener("click", () => activateScene(b.dataset.scene)));
 }
 
-function renderAll() { renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); renderAlertLights(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
+function renderAll() { renderRoomPicks(); renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); renderAlertLights(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
 
 /* ---------- run engine (effects + scripts share it) ---------- */
 class Stopped extends Error {}
@@ -1136,6 +1144,70 @@ const EFFECTS = [
           : `Listening · loudness ${Math.round(main.env * 100)}% · sound centre ≈ ${Math.round(centroid)} Hz`);
         await c.sleep(p.colorMode === "voice" ? 20 : 50);
       }
+    } },
+  { name: "Sleep mode", roomPick: true,
+    desc: "For falling asleep in a dark room: one light at a time breathes in a slow, dim, warm glow and fades back into darkness, about five breaths a minute, the pace of calm sleepy breathing. Each breath comes from a different light and the colour drifts gently, so with closed eyes it feels like soft waves of warmth. Choose the room first; only its lights are used (not the Lights tab selection). While it runs the phone screen goes black and stays awake. With the timer on, the breaths get slower and dimmer and then the room stays dark. Stopping leaves the lights off.",
+    params: [
+      { key: "room", label: "Room", type: "room", value: "" },
+      { key: "palette", label: "Colours", type: "select", value: "ember", options: [["ember", "Ember: amber, peach and soft rose (most soothing)"], ["red", "Deep red: darkest and kindest to sleep"], ["dusk", "Dusk: amber, rose and a little lavender"]] },
+      { key: "bright", label: "Brightness", type: "range", min: 2, max: 40, step: 1, value: 12, unit: "%" },
+      { key: "breath", label: "Breath", type: "range", min: 8, max: 20, step: 1, value: 11, unit: " s" },
+      { key: "pause", label: "Dark pause", type: "range", min: 0, max: 10, step: 0.5, value: 2.5, unit: " s" },
+      { key: "timer", label: "Timer", type: "range", min: 0, max: 90, step: 5, value: 30, unit: " min" },
+      { key: "windDown", label: "Slow down and dim as the timer runs out", type: "checkbox", value: true }
+    ],
+    async run(c, ts) {
+      ts = ts.filter(id => data.lights[id]?.state?.reachable !== false && hasBri(data.lights[id]));
+      if (!ts.length) throw new Error("This room has no dimmable lights that are reachable");
+      const PALETTES = {
+        ember: ["#ff8a2a", "#ff9e5e", "#ff7448", "#ff6b5a", "#ff8f4a"],
+        red: ["#ff3a10", "#ff4a1c", "#ff2e14", "#ff5020"],
+        dusk: ["#ff8a3a", "#ff6f61", "#e8708f", "#b98cff", "#ff7f6a"]
+      };
+      const room = data.groups[c.params.room]?.name || "the room";
+      const night = sleepScreen.open(room);
+      const offAll = (t = 3000) => ts.forEach(id => { if (data.lights[id].state?.on) setLight(id, { on: false, transition: t }); });
+      // if the page is put away, iOS pauses it: never leave a light glowing in the middle of a breath
+      const onHide = () => { if (document.hidden) offAll(2000); };
+      document.addEventListener("visibilitychange", onHide);
+      c.onStop(() => { document.removeEventListener("visibilitychange", onHide); offAll(3000); night.close(); });
+
+      c.status(`Dimming ${room} to darkness…`);
+      offAll(4000);
+      await c.sleep(4500);
+      const t0 = performance.now();
+      let last = null, ci = Math.floor(Math.random() * 5), n = 0;
+      while (true) {
+        const p = c.params, pal = PALETTES[p.palette] || PALETTES.ember;
+        const mins = (performance.now() - t0) / 60000;
+        const prog = p.timer > 0 ? clamp(mins / p.timer, 0, 1) : 0;
+        if (p.timer > 0 && prog >= 1) break;
+        const wind = p.windDown ? prog : 0;
+        const breath = p.breath * 1000 * (1 + 0.45 * wind);           // breaths stretch out by up to 45 %
+        const peak = Math.max(2, p.bright * (1 - 0.6 * wind));          // and fade down to 40 % brightness
+        const inhale = breath * 0.42, hold = 600, exhale = breath * 0.58;
+        // one light per breath, never the same one twice in a row
+        const pool = ts.length > 1 ? ts.filter(id => id !== last) : ts;
+        const id = pool[Math.floor(Math.random() * pool.length)]; last = id;
+        // colour drifts slowly along the palette, with a little randomness
+        if (Math.random() < 0.7) ci = (ci + (Math.random() < 0.5 ? 1 : pal.length - 1)) % pal.length;
+        const col = pal[ci % pal.length], L = data.lights[id];
+        const tint = hasColor(L) ? { color: col } : hasCt(L) ? { ct: ctRange(L)[1] } : {};
+        n++;
+        c.status(`Breath ${n} · ${L.name}${p.timer > 0 ? ` · ${Math.max(0, Math.ceil(p.timer - mins))} min left` : ""}`);
+        c.set(id, { on: true, brightness: 0, ...tint, transition: 0 });   // start from the faintest glow
+        await c.sleep(400);
+        c.set(id, { brightness: peak, transition: inhale });
+        await c.sleep(inhale + hold);
+        c.set(id, { brightness: 0, transition: exhale });
+        await c.sleep(exhale + 150);
+        c.set(id, { on: false, transition: 300 });
+        await c.sleep(300 + p.pause * 1000);
+      }
+      c.status("Good night 🌙");
+      document.removeEventListener("visibilitychange", onHide);
+      offAll(3000);
+      night.done();
     } },
   { name: "Rainbow wave", desc: "Colors roll smoothly across your lights.", async run(c, ts) {
       ts = colorTargets(ts); let t = 0;
@@ -1475,15 +1547,26 @@ function paramHtml(fx) {
     const v = paramsOf(fx)[p.key];
     if (p.type === "range") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="range" data-fx="${f}" data-k="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"><span class="pval">${v}${p.unit || ""}</span></div>`;
     if (p.type === "color") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><input type="color" data-fx="${f}" data-k="${p.key}" value="${esc(v)}"><div class="presets">${["#ffffff", ...PRESETS].map(c => `<b style="background:${c}" data-c="${c}"></b>`).join("")}</div></div>`;
+    if (p.type === "room") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><select data-fx="${f}" data-k="${p.key}" data-roompick style="flex:1;min-width:0">${roomOptions(v)}</select></div>`;
     if (p.type === "checkbox") return `<label class="ctrl"><input type="checkbox" data-fx="${f}" data-k="${p.key}" ${v ? "checked" : ""}> ${esc(p.label)}</label>`;
     if (p.type === "select") return `<div class="ctrl"><span class="plabel">${esc(p.label)}</span><select data-fx="${f}" data-k="${p.key}" style="flex:1;min-width:0">${p.options.map(([val, lab]) => `<option value="${esc(val)}" ${val === v ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select></div>`;
     return "";
   }).join("");
 }
+function roomOptions(v) {
+  const ids = typeof data !== "undefined" && data.groups ? roomIds().filter(g => data.groups[g].type === "Room") : [];
+  return `<option value="">— choose a room —</option>` + ids.map(g => `<option value="${esc(g)}" ${g === v ? "selected" : ""}>${esc(data.groups[g].name)}</option>`).join("");
+}
+function renderRoomPicks() {
+  $$("select[data-roompick]").forEach(sel => {
+    const fx = EFFECTS.find(e => e.name === sel.dataset.fx);
+    sel.innerHTML = roomOptions(paramsOf(fx)[sel.dataset.k]);
+  });
+}
 function bindParams(container, fx) {
   for (const p of fx.params || []) {
     const el = $(`[data-k="${p.key}"]`, container);
-    el.addEventListener(p.type === "select" ? "change" : "input", () => {
+    el.addEventListener(p.type === "select" || p.type === "room" ? "change" : "input", () => {
       const v = p.type === "checkbox" ? el.checked : p.type === "range" ? +el.value : el.value;
       if (p.type === "range") el.nextElementSibling.textContent = v + (p.unit || "");
       setParam(fx, p.key, v, el);
@@ -2692,7 +2775,12 @@ function renderEffects() {
     const fx = EFFECTS[i];
     if (current && current.name === fx.name) return stopCurrent();
     const inRoom = fx.name === "Ghost" || fx.room3d;  // these use the lights placed on the 3D Room tab
-    const ts = inRoom ? [] : targets();
+    let ts = inRoom ? [] : targets();
+    if (fx.roomPick) {  // runs only in the one room chosen on the card
+      const gid = paramsOf(fx).room, sel = $("select[data-roompick]", card);
+      if (!gid || !data.groups[gid]) { sel?.focus(); return toast("Choose a room first"); }
+      ts = (data.groups[gid].lights || []).filter(id => data.lights[id]);
+    }
     if (!ts.length && !inRoom) return toast("No lights to target");
     const statusEl = inRoom ? { set textContent(t) { $$(`.fx[data-name="${fx.name}"] .fxstatus`).forEach(e => e.textContent = t); } } : $(".fxstatus", card);
     statusEl.textContent = "";
@@ -2707,6 +2795,36 @@ function renderEffects() {
     ctxCleanupStatus(statusEl);
   }));
 }
+
+/* ---------- Sleep mode black screen (keeps the phone awake without lighting the room) ---------- */
+const sleepScreen = {
+  wake: null, el: null, timer: null,
+  async lock() { try { this.wake = await navigator.wakeLock?.request("screen"); } catch { this.wake = null; } },
+  open(room) {
+    this.el = $("#nightScreen"); this.el.className = "show"; $("#nightScreen .row").style.display = ""; $("#nsText").textContent = `Sleep mode · ${room}`;
+    this.lock();
+    this.onVis = () => { if (!document.hidden && this.el.classList.contains("show")) this.lock(); };
+    document.addEventListener("visibilitychange", this.onVis);
+    // timer finished: let the phone lock again, but keep the screen black until it's tapped
+    return { close: () => this.close(), done: () => { this.release(); this.el.classList.add("ctl"); $("#nsText").textContent = "Good night 🌙 · tap to close"; $("#nightScreen .row").style.display = "none"; } };
+  },
+  release() {
+    document.removeEventListener("visibilitychange", this.onVis);
+    try { this.wake?.release(); } catch {} this.wake = null;
+  },
+  close() {
+    clearTimeout(this.timer); this.release();
+    if (this.el) this.el.className = "";
+  }
+};
+$("#nightScreen").addEventListener("click", e => {
+  const ns = $("#nightScreen");
+  if (e.target.id === "nsStop") { stopCurrent(); ns.className = ""; return; }
+  if (e.target.id === "nsHide") { ns.classList.remove("ctl"); return; }
+  if (!current || current.name !== "Sleep mode") { ns.className = ""; return; }
+  ns.classList.add("ctl");
+  clearTimeout(sleepScreen.timer); sleepScreen.timer = setTimeout(() => ns.classList.remove("ctl"), 8000);
+});
 
 /* ---------- Scripts ---------- */
 const EXAMPLES = {
