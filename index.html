@@ -527,8 +527,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.5";
+const APP_VERSION = "3.6";
 const CHANGELOG = [
+  { v: "3.6", date: "21 Dec 2026", items: ["TV sync (camera): after pressing Start you now get time to put the phone in place (8 seconds by default, adjustable with \"Start delay\", up to 30 s). The preview is live during the countdown so you can aim the camera at the TV; tap the preview to start sooner.", "With \"Black phone screen\" on, the screen only goes black once the TV is found and the sync is running, so you can still aim the camera first."] },
   { v: "3.5", date: "21 Dec 2026", items: ["New 📺 TV sync (camera) on the Effects tab: point your phone's camera at the TV and your lights take on the colours at the edges of the picture. It works with everything, including Netflix, Disney+ and sports apps in 4K HDR, because the camera simply looks at the screen.", "The phone doesn't have to be in front of the TV: put it to the side at an angle. The app finds the TV by itself (keep something bright on screen for a few seconds when you start) and corrects the angle.", "The first time, each light blinks once so the app can see which side of the TV it's on (left, right, top, bottom, or the whole picture for lights behind the TV). Tap a light's name in the preview to change its side.", "Smooth but quick: small changes and camera noise are smoothed out, scene cuts follow fast, dark scenes don't flicker, and each light fades between updates. Adjust Responsiveness, Max light (keeps HDR highlights from blasting the room), Min light, Colour boost and Black level while it runs.", "If it ever gets the TV wrong, drag the four corners in the preview, or double-tap the preview to search again.", "Uses the ultra-wide camera when the phone has one, and keeps the screen awake. Optional: a black phone screen while it runs."] },
   { v: "3.4", date: "11 Dec 2026", items: ["New 🌙 Sleep mode on the Effects tab: lie in a dark room and watch (or feel, with eyes closed) slow, dim breaths of warm light. One light at a time glows up and fades back into darkness, about five breaths a minute, each from a different light, with the colour drifting gently.", "Works in one room only: pick the room on the card before you start. Other rooms and the Lights tab selection are left alone.", "Colours: Ember (amber, peach, soft rose; the default), Deep red, or Dusk. Brightness, breath length and the dark pause between breaths are adjustable.", "Sleep timer (30 min by default): the breaths slowly get longer and dimmer, then the room stays dark. Stopping also leaves the lights off.", "While it runs, the phone screen turns fully black but stays awake so the effect keeps going. Tap the black screen to show the Stop button."] },
   { v: "3.3", date: "7 Dec 2026", items: ["Alerts: choose exactly which lights flash. The Alerts tab now lists your lights by room: tap a light to add or remove it, or tap a room name to switch the whole room. The list always shows which lights the flash uses right now.", "Download the helper config again afterwards so the PC helper uses the new choice too."] },
@@ -1345,8 +1346,9 @@ const EFFECTS = [
       night.done();
     } },
   { name: "TV sync (camera)", wide: true, viz: true, vizTall: true,
-    desc: "Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect) and works out which side of the TV each light is on (each light blinks once the first time). Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name in the preview to change its side. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
+    desc: "Press Start, then you get a few seconds (Start delay) to put the phone in place, with a live preview to aim it; tap the preview to start sooner. Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect) and works out which side of the TV each light is on (each light blinks once the first time). Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name in the preview to change its side. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
     params: [
+      { key: "delay", label: "Start delay", type: "range", min: 0, max: 30, step: 1, value: 8, unit: " s" },
       { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
       { key: "bright", label: "Max light", type: "range", min: 10, max: 100, step: 5, value: 80, unit: "%" },
       { key: "floor", label: "Min light", type: "range", min: 0, max: 30, step: 1, value: 3, unit: "%" },
@@ -1402,7 +1404,7 @@ const EFFECTS = [
       await lockWake();
       const onVis = () => { if (!document.hidden) { lockWake(); video.play().catch(() => {}); } };
       document.addEventListener("visibilitychange", onVis);
-      const night = c.params.dark ? sleepScreen.open({ text: "TV sync", hint: "TV sync · tap to show controls", stop: "Stop TV sync" }) : null;
+      let night = null;
       const cv = c.viz; if (cv) cv.style.aspectRatio = `${SW}/${SH}`;
       const S = { quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
       const zs = {}; ZONES.forEach(z => zs[z] = { hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false });
@@ -1442,6 +1444,7 @@ const EFFECTS = [
         e.preventDefault();
       };
       const onUp = e => {
+        if (S.placing) { S.placing = false; return; }   // tap during the countdown: start now
         const wasDrag = ptr.drag >= 0; ptr.drag = -1;
         if (wasDrag && ptr.moved) return;
         const [x, y] = evPos(e), now = performance.now();
@@ -1523,6 +1526,17 @@ const EFFECTS = [
           }
         }
       };
+      /* --- 0. time to put the phone in place --- */
+      if (c.params.delay > 0) {
+        S.placing = true; S.phase = "put the phone in place";
+        const tEnd = performance.now() + c.params.delay * 1000;
+        while (S.placing && performance.now() < tEnd) {
+          checkCam(); lastFrame = grab(); drawViz();
+          c.status(`Put the phone where it can see the whole TV… starting in ${Math.ceil((tEnd - performance.now()) / 1000)} s (tap the preview to start now)`);
+          await c.sleep(100);
+        }
+        S.placing = false;
+      }
       await detect();
       if (c.params.lockExp) {
         try {
@@ -1565,6 +1579,7 @@ const EFFECTS = [
 
       /* --- 3. sync --- */
       S.phase = "";
+      if (c.params.dark) night = sleepScreen.open({ text: "TV sync", hint: "TV sync · tap to show controls", stop: "Stop TV sync" });
       const sent = {};
       let last = performance.now(), lastSend = 0, lastStat = 0, lastViz = 0, sends = 0, sendT0 = performance.now();
       const med3 = a => a.length < 3 ? a[a.length - 1] : Math.max(Math.min(a[0], a[1]), Math.min(Math.max(a[0], a[1]), a[2]));
