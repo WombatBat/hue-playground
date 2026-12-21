@@ -540,8 +540,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "4.2";
+const APP_VERSION = "4.3";
 const CHANGELOG = [
+  { v: "4.3", date: "21 Dec 2026", items: ["TV sync (camera): much less flicker.", "Lights no longer get an \"on\" command with every update. The bridge turns each extra field into another radio message, so this made every update slower and the lights lagged and stepped. Now \"on\" is only sent when a light was off.", "Tiny changes (under about 3 % brightness or a barely visible colour shift, mostly camera noise) aren't sent at all, and brightness is smoothed a little more than colour.", "Scene cuts now have to show up in two camera frames in a row, so a single odd frame no longer makes all lights jump. A light's own area changing suddenly no longer counts as a cut either (it follows quickly instead).", "New \"Picture spread\" slider (40 % by default): each light also takes in the picture around its area with soft edges, plus a little of the whole screen, the way Hue Sync fills the room. Higher = calmer and more \"filled\", lower = more precise. The preview shows the spread area."] },
   { v: "4.2", date: "21 Dec 2026", items: ["TV sync (camera): new \"Lights & areas\" section on the card, to set everything up by hand instead of relying on the automatic detection.", "Tick which lights TV sync uses (independent of the Lights tab).", "Pick a light and paint its part of the picture on a small screen grid: tap or drag to paint, start on a painted cell to erase. Or use a preset: Whole, Left, Right, Top, Bottom or one of the corners, or go back to the measured area. \"Blink it\" shows you which lamp you're editing.", "Area changes apply immediately, even while the sync is running. Lights you gave an area by hand are not measured by the camera."] },
   { v: "4.1", date: "21 Dec 2026", items: ["TV sync (camera): every light now gets its own part of the picture instead of one of four edges. When measuring, each light is switched on alone, the app sees where its glow lands around the TV and gives it the nearest part of the screen (closer and stronger glow counts more). A Play bar behind the lower left of the TV gets the lower-left part of the picture, a lamp that lights up the whole wall gets a wide area, and a light the camera can't see follows the whole picture.", "The preview shows each light's area in turn, tinted in its current colour, plus a numbered dot per light. Tap a light's name to switch between its measured area and Left / Right / Top / Bottom / Whole.", "Scene cuts are much faster: when the whole picture changes at once, the lights jump straight to the new colours without smoothing, the affected lights are sent first and fade in only 0.1 s. Big sudden changes in one light's area are handled the same way. The status line counts the cuts it noticed.", "Your lights are measured once more the next time you start (each blinks once), because the old Left/Right settings don't carry over."] },
   { v: "4.0", date: "21 Dec 2026", items: ["TV sync (camera): much better at finding the TV. It used to look for one bright patch, so in a lit room it could merge the TV with a bright wall or pick something like a highlight on a blanket instead.", "Now it tries many brightness levels, only accepts shapes that look like a rectangle seen at an angle, prefers a bright picture inside a darker frame (the TV's bezel), ignores things cut off by the edge of the camera picture, and finally snaps each side of the outline onto the edge of the picture.", "Your lights switch off when the countdown starts, so the camera has already adjusted to the darker room when it looks for the TV."] },
@@ -1550,6 +1551,7 @@ const EFFECTS = [
     params: [
       { key: "delay", label: "Start delay", type: "range", min: 0, max: 30, step: 1, value: 8, unit: " s" },
       { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
+      { key: "spread", label: "Picture spread", type: "range", min: 0, max: 100, step: 5, value: 40, unit: "%" },
       { key: "bright", label: "Max light", type: "range", min: 10, max: 100, step: 5, value: 80, unit: "%" },
       { key: "floor", label: "Min light", type: "range", min: 0, max: 30, step: 1, value: 3, unit: "%" },
       { key: "sat", label: "Colour boost", type: "range", min: 100, max: 250, step: 10, value: 140, unit: "%" },
@@ -1619,6 +1621,18 @@ const EFFECTS = [
       const LS = {};
       const saved = store.get("tvAreas", {});
       const weightsOf = id => tvWeights(LS[id].cfg);
+      // "Picture spread": a light also takes in the picture around its area (soft edges + a little of the whole screen),
+      // like Hue Sync, which keeps it calmer than following a small patch
+      const spreadW = (w, sp) => {
+        const sig = 0.3 + sp / 100 * 2.5, R = Math.ceil(sig * 2.5), ker = []; for (let d = -R; d <= R; d++) ker.push(Math.exp(-0.5 * (d / sig) ** 2));
+        const tmp = new Float32Array(NC), out = new Float32Array(NC);
+        for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) { let a = 0, n = 0; for (let d = -R; d <= R; d++) { const xx = x + d; if (xx < 0 || xx >= GX) continue; a += w[y * GX + xx] * ker[d + R]; n += ker[d + R]; } tmp[y * GX + x] = a / n; }
+        for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) { let a = 0, n = 0; for (let d = -R; d <= R; d++) { const yy = y + d; if (yy < 0 || yy >= GY) continue; a += tmp[yy * GX + x] * ker[d + R]; n += ker[d + R]; } out[y * GX + x] = a / n; }
+        const mix = sp / 100 * 0.25; let tot = 0; for (let k = 0; k < NC; k++) tot += out[k];
+        for (let k = 0; k < NC; k++) out[k] = (1 - mix) * out[k] / tot + mix / NC;
+        return out;
+      };
+      const effW = (Ls, sp) => { if (Ls.weFor !== Ls.w || Ls.weSp !== sp) { Ls.we = spreadW(Ls.w, sp); Ls.weFor = Ls.w; Ls.weSp = sp; } return Ls.we; };
       const labelOf = id => tvLabel(LS[id].cfg);
       let areasVer = tvAreasVer;
       ts.forEach(id => { LS[id] = { cfg: saved[id] || null, hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false, cutPending: false }; LS[id].w = weightsOf(id); });
@@ -1697,7 +1711,7 @@ const EFFECTS = [
         if (S.H) {
           // show one light's area at a time (tap a name to pick one), tinted in its current colour
           if (performance.now() > S.focusAt) { S.focus = (S.focus + 1) % ts.length; S.focusAt = performance.now() + 2500; }
-          const fid = ts[S.focus], fw = LS[fid].w, fsm = LS[fid].sm; let mxw = 0; fw.forEach(x => { if (x > mxw) mxw = x; });
+          const fid = ts[S.focus], fw = effW(LS[fid], c.params.spread), fsm = LS[fid].sm; let mxw = 0; fw.forEach(x => { if (x > mxw) mxw = x; });
           for (let k = 0; k < NC; k++) {
             if (fw[k] < mxw * 0.04) continue;
             const cx = k % GX, cy = (k / GX) | 0;
@@ -1904,13 +1918,15 @@ const EFFECTS = [
         // scene cut: the whole picture changes a lot from one moment to the next
         let change = 0; if (S.hasPrev) for (let k = 0; k < NC; k++) change += Math.abs(cvv[k] - S.prevV[k]) + (Math.abs(cr[k] / (cw[k] || 1) - S.prevR[k]) + Math.abs(cb[k] / (cw[k] || 1) - S.prevB[k])) / 255 * 0.5;
         change /= NC;
-        const cut = S.hasPrev && change > 0.09;
+        // a real cut shows up in two frames in a row; a single odd camera frame doesn't count
+        const big = S.hasPrev && change > 0.09, cut = big && S.lastBig && now - (S.lastCutAt || 0) > 600;
+        S.lastBig = big; if (cut) S.lastCutAt = now;
         // compare with the frame before last (a cut can be spread over two camera frames)
         S.prevV = S.prevV2 || Float32Array.from(cvv); S.prevR = S.prevR2 || Float32Array.from(cr, (x, k) => x / (cw[k] || 1)); S.prevB = S.prevB2 || Float32Array.from(cb, (x, k) => x / (cw[k] || 1));
         S.prevV2 = Float32Array.from(cvv); S.prevR2 = Float32Array.from(cr, (x, k) => x / (cw[k] || 1)); S.prevB2 = Float32Array.from(cb, (x, k) => x / (cw[k] || 1)); S.hasPrev = true;
         if (cut) S.cuts = (S.cuts || 0) + 1;
         for (const id of ts) {
-          const Ls = LS[id], wts = Ls.w;
+          const Ls = LS[id], wts = effW(Ls, p.spread);
           let sr = 0, sg = 0, sb = 0, sw = 0, sv = 0;
           for (let k = 0; k < NC; k++) { const w = wts[k]; if (!w) continue; sr += cr[k] * w; sg += cg[k] * w; sb += cb[k] * w; sw += cw[k] * w; sv += cvv[k] * w; }
           let r = sr / (sw || 1), g = sg / (sw || 1), bl = sb / (sw || 1);
@@ -1922,8 +1938,7 @@ const EFFECTS = [
           const v = Math.pow(clamp((meanV - black) / Math.max(0.05, 1 - black), 0, 1), 1.2);
           const isDark = meanV < black + 0.04, sm = Ls.sm;
           if (!Ls.have) { Object.assign(sm, { r, g, b: bl, v }); Ls.have = true; continue; }
-          const jump = Math.abs(v - sm.v) + (isDark ? 0 : Math.max(Math.abs(r - sm.r), Math.abs(g - sm.g), Math.abs(bl - sm.b)) * 0.6);
-          if (cut || jump > 0.35) {
+          if (cut) {
             // cut or sudden change: jump straight to the new picture, no smoothing, and send this light first
             Ls.hist = [{ r, g, b: bl, v, dark: isDark }];
             sm.v = v; if (!isDark) { sm.r = r; sm.g = g; sm.b = bl; }
@@ -1933,13 +1948,14 @@ const EFFECTS = [
           const H3 = Ls.hist, t = { r: med3(H3.map(h => h.r)), g: med3(H3.map(h => h.g)), b: med3(H3.map(h => h.b)), v: med3(H3.map(h => h.v)) };
           const dark = H3.every(h => h.dark);
           const dist = Math.abs(t.v - sm.v) + (dark ? 0 : Math.max(Math.abs(t.r - sm.r), Math.abs(t.g - sm.g), Math.abs(t.b - sm.b)) * 0.6);
-          const a = 1 - Math.exp(-dt / (dist > 0.18 ? Math.min(baseTau, 0.08) : baseTau));   // bigger changes follow faster, noise gets smoothed
-          sm.v += (t.v - sm.v) * a;
-          if (!dark) { sm.r += (t.r - sm.r) * a; sm.g += (t.g - sm.g) * a; sm.b += (t.b - sm.b) * a; }  // in the dark the colour is just noise: keep it
+          // bigger changes follow faster; small ones (camera noise, flicker in the picture) are smoothed, brightness a bit more than colour
+          const fast = dist > 0.25, aC = 1 - Math.exp(-dt / (fast ? Math.min(baseTau, 0.08) : baseTau)), aV = 1 - Math.exp(-dt / (fast ? Math.min(baseTau, 0.08) : baseTau * 1.6));
+          sm.v += (t.v - sm.v) * aV;
+          if (!dark) { sm.r += (t.r - sm.r) * aC; sm.g += (t.g - sm.g) * aC; sm.b += (t.b - sm.b) * aC; }  // in the dark the colour is just noise: keep it
         }
         // send: lights hit by a cut first, otherwise the light furthest from where it should be (the bridge takes about 10 commands a second in total)
         if (now - lastSend >= 100) {
-          let best = null, bestScore = 4;
+          let best = null, bestScore = 3;
           for (const id of ts) {
             const L = data.lights[id], Ls = LS[id], sm = Ls.sm;
             const fl = p.floor / 100, mxB = Math.max(fl, p.bright / 100);
@@ -1947,15 +1963,19 @@ const EFFECTS = [
             const bri = Math.round(clamp(1 + 253 * (fl + (mxB - fl) * sm.v), 1, 254));
             const xy = hasColor(L) ? rgbToXy(sm.r * 255, sm.g * 255, sm.b * 255, gamutOf(L)) : null;
             const s = sent[id];
-            let score = !s ? 999 : (s.off !== offNow ? 500 : offNow ? 0 : Math.abs(s.bri - bri) + (xy && s.xy ? Math.hypot(xy[0] - s.xy[0], xy[1] - s.xy[1]) * 500 : 0) + (now - s.t) / 1000);
+            // changes below ~3 % brightness or a barely visible colour shift aren't sent (that was a source of flicker)
+            let score = !s ? 999 : (s.off !== offNow ? 500 : offNow ? 0 : Math.abs(s.bri - bri) / 2.54 + (xy && s.xy ? Math.hypot(xy[0] - s.xy[0], xy[1] - s.xy[1]) * 400 : 0) + (now - s.t) / 1500);
             if (Ls.cutPending) score += 2000;
             if (score > bestScore) { bestScore = score; best = { id, bri, xy, off: offNow, cut: Ls.cutPending }; }
           }
           if (best) {
             const tt = best.cut ? 1 : clamp(ts.length + 1, 2, 6);   // cuts: 0.1 s fade; otherwise fade over about the time until this light's next update
-            const st = best.off ? { on: false, transitiontime: tt } : { on: true, bri: best.bri, transitiontime: tt };
+            const prev = sent[best.id];
+            const st = best.off ? { on: false, transitiontime: tt } : { bri: best.bri, transitiontime: tt };
+            if (!best.off && (!prev || prev.off)) st.on = true;   // only switch on when needed: an extra "on" slows the bridge down a lot
             if (!best.off && best.xy) st.xy = best.xy;
-            c.set(best.id, st); sent[best.id] = { bri: best.bri, xy: best.xy, off: best.off, t: now };
+            applyLocal(data.lights[best.id], st); enqueue(`/lights/${best.id}/state`, st);
+            sent[best.id] = { bri: best.bri, xy: best.xy, off: best.off, t: now };
             LS[best.id].cutPending = false;
             lastSend = now; sends++;
           }
