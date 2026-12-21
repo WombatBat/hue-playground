@@ -540,8 +540,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "4.3";
+const APP_VERSION = "4.4";
 const CHANGELOG = [
+  { v: "4.4", date: "21 Dec 2026", items: ["Scene cut detection now ignores the camera brightening or darkening the whole picture by itself, which could be mistaken for a cut (and then hide a real cut that followed shortly after).", "TV sync (camera): new \"Brightness smoothing\" slider. Colours change as quickly as before, but brightness now has its own, slower smoothing (60 % ≈ 1 second, 100 % ≈ 3 seconds). This hides most of the flicker from the phone camera adjusting its own brightness, which a web page can't switch off.", "On a scene cut the colour still changes at once; brightness goes half way immediately and glides the rest."] },
   { v: "4.3", date: "21 Dec 2026", items: ["TV sync (camera): much less flicker.", "Lights no longer get an \"on\" command with every update. The bridge turns each extra field into another radio message, so this made every update slower and the lights lagged and stepped. Now \"on\" is only sent when a light was off.", "Tiny changes (under about 3 % brightness or a barely visible colour shift, mostly camera noise) aren't sent at all, and brightness is smoothed a little more than colour.", "Scene cuts now have to show up in two camera frames in a row, so a single odd frame no longer makes all lights jump. A light's own area changing suddenly no longer counts as a cut either (it follows quickly instead).", "New \"Picture spread\" slider (40 % by default): each light also takes in the picture around its area with soft edges, plus a little of the whole screen, the way Hue Sync fills the room. Higher = calmer and more \"filled\", lower = more precise. The preview shows the spread area."] },
   { v: "4.2", date: "21 Dec 2026", items: ["TV sync (camera): new \"Lights & areas\" section on the card, to set everything up by hand instead of relying on the automatic detection.", "Tick which lights TV sync uses (independent of the Lights tab).", "Pick a light and paint its part of the picture on a small screen grid: tap or drag to paint, start on a painted cell to erase. Or use a preset: Whole, Left, Right, Top, Bottom or one of the corners, or go back to the measured area. \"Blink it\" shows you which lamp you're editing.", "Area changes apply immediately, even while the sync is running. Lights you gave an area by hand are not measured by the camera."] },
   { v: "4.1", date: "21 Dec 2026", items: ["TV sync (camera): every light now gets its own part of the picture instead of one of four edges. When measuring, each light is switched on alone, the app sees where its glow lands around the TV and gives it the nearest part of the screen (closer and stronger glow counts more). A Play bar behind the lower left of the TV gets the lower-left part of the picture, a lamp that lights up the whole wall gets a wide area, and a light the camera can't see follows the whole picture.", "The preview shows each light's area in turn, tinted in its current colour, plus a numbered dot per light. Tap a light's name to switch between its measured area and Left / Right / Top / Bottom / Whole.", "Scene cuts are much faster: when the whole picture changes at once, the lights jump straight to the new colours without smoothing, the affected lights are sent first and fade in only 0.1 s. Big sudden changes in one light's area are handled the same way. The status line counts the cuts it noticed.", "Your lights are measured once more the next time you start (each blinks once), because the old Left/Right settings don't carry over."] },
@@ -1551,6 +1552,7 @@ const EFFECTS = [
     params: [
       { key: "delay", label: "Start delay", type: "range", min: 0, max: 30, step: 1, value: 8, unit: " s" },
       { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
+      { key: "bsmooth", label: "Brightness smoothing", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
       { key: "spread", label: "Picture spread", type: "range", min: 0, max: 100, step: 5, value: 40, unit: "%" },
       { key: "bright", label: "Max light", type: "range", min: 10, max: 100, step: 5, value: 80, unit: "%" },
       { key: "floor", label: "Min light", type: "range", min: 0, max: 30, step: 1, value: 3, unit: "%" },
@@ -1640,7 +1642,7 @@ const EFFECTS = [
       const ptr = { drag: -1, downAt: 0, lastTap: 0, moved: false, legend: [] };
       const toQuadPx = q => q.map(p => [p[0] * SW, p[1] * SH]);
       const setQuad = (qPx, manual) => {
-        S.quad = qPx; S.H = tvHomography(qPx); S.manual = !!manual; S.hasPrev = false; S.prevV2 = S.prevR2 = S.prevB2 = null;
+        S.quad = qPx; S.H = tvHomography(qPx); S.manual = !!manual; S.fpOld = S.fpPrev = null;
         store.set("tvQuad", qPx.map(p => [p[0] / SW, p[1] / SH]));
         // every camera pixel on the screen (for the colour-cast measurement)
         const ins = [];
@@ -1915,15 +1917,20 @@ const EFFECTS = [
           }
           const n = idx.length || 1; cr[k] = sr / n; cg[k] = sg / n; cb[k] = sb / n; cw[k] = sw / n; cvv[k] = sv / n;
         }
-        // scene cut: the whole picture changes a lot from one moment to the next
-        let change = 0; if (S.hasPrev) for (let k = 0; k < NC; k++) change += Math.abs(cvv[k] - S.prevV[k]) + (Math.abs(cr[k] / (cw[k] || 1) - S.prevR[k]) + Math.abs(cb[k] / (cw[k] || 1) - S.prevB[k])) / 255 * 0.5;
-        change /= NC;
-        // a real cut shows up in two frames in a row; a single odd camera frame doesn't count
-        const big = S.hasPrev && change > 0.09, cut = big && S.lastBig && now - (S.lastCutAt || 0) > 600;
+        // scene cut: the picture's pattern changes a lot from one moment to the next. Compared as a pattern (each cell's
+        // brightness relative to the whole picture, and its colour shade), so the camera brightening or darkening
+        // everything at once (auto exposure) doesn't count as a cut.
+        let meanV = 0; for (let k = 0; k < NC; k++) meanV += cvv[k]; meanV = meanV / NC + 0.03;
+        const fp = new Float32Array(NC * 3);
+        for (let k = 0; k < NC; k++) { const tot = cr[k] + cg[k] + cb[k] + 1; fp[3 * k] = Math.min(3, cvv[k] / meanV); fp[3 * k + 1] = cr[k] / tot; fp[3 * k + 2] = cb[k] / tot; }
+        let change = 0;
+        if (S.fpOld) { for (let k = 0; k < NC; k++) change += Math.abs(fp[3 * k] - S.fpOld[3 * k]) * 0.35 + (Math.abs(fp[3 * k + 1] - S.fpOld[3 * k + 1]) + Math.abs(fp[3 * k + 2] - S.fpOld[3 * k + 2])) * 1.2; change /= NC; }
+        S.lastChange = change;
+        // a real cut shows up in two frames in a row (each compared with the frame before last); a single odd camera frame doesn't count
+        const big = !!S.fpOld && change > 0.15, cut = big && S.lastBig && now - (S.lastCutAt || 0) > 250;
         S.lastBig = big; if (cut) S.lastCutAt = now;
-        // compare with the frame before last (a cut can be spread over two camera frames)
-        S.prevV = S.prevV2 || Float32Array.from(cvv); S.prevR = S.prevR2 || Float32Array.from(cr, (x, k) => x / (cw[k] || 1)); S.prevB = S.prevB2 || Float32Array.from(cb, (x, k) => x / (cw[k] || 1));
-        S.prevV2 = Float32Array.from(cvv); S.prevR2 = Float32Array.from(cr, (x, k) => x / (cw[k] || 1)); S.prevB2 = Float32Array.from(cb, (x, k) => x / (cw[k] || 1)); S.hasPrev = true;
+        if (window.__tvDebug) window.__tvDebug.push([Math.round(now), +change.toFixed(3), big, cut]);
+        S.fpOld = S.fpPrev || fp; S.fpPrev = fp;
         if (cut) S.cuts = (S.cuts || 0) + 1;
         for (const id of ts) {
           const Ls = LS[id], wts = effW(Ls, p.spread);
@@ -1939,17 +1946,21 @@ const EFFECTS = [
           const isDark = meanV < black + 0.04, sm = Ls.sm;
           if (!Ls.have) { Object.assign(sm, { r, g, b: bl, v }); Ls.have = true; continue; }
           if (cut) {
-            // cut or sudden change: jump straight to the new picture, no smoothing, and send this light first
+            // scene cut: colour jumps straight to the new picture; brightness goes half way at once and glides the rest
+            // (right after a cut the camera re-adjusts its own brightness, so the full jump would overshoot)
             Ls.hist = [{ r, g, b: bl, v, dark: isDark }];
-            sm.v = v; if (!isDark) { sm.r = r; sm.g = g; sm.b = bl; }
+            sm.v += (v - sm.v) * 0.5; if (!isDark) { sm.r = r; sm.g = g; sm.b = bl; }
             Ls.cutPending = true; continue;
           }
           Ls.hist.push({ r, g, b: bl, v, dark: isDark }); if (Ls.hist.length > 3) Ls.hist.shift();
           const H3 = Ls.hist, t = { r: med3(H3.map(h => h.r)), g: med3(H3.map(h => h.g)), b: med3(H3.map(h => h.b)), v: med3(H3.map(h => h.v)) };
           const dark = H3.every(h => h.dark);
-          const dist = Math.abs(t.v - sm.v) + (dark ? 0 : Math.max(Math.abs(t.r - sm.r), Math.abs(t.g - sm.g), Math.abs(t.b - sm.b)) * 0.6);
-          // bigger changes follow faster; small ones (camera noise, flicker in the picture) are smoothed, brightness a bit more than colour
-          const fast = dist > 0.25, aC = 1 - Math.exp(-dt / (fast ? Math.min(baseTau, 0.08) : baseTau)), aV = 1 - Math.exp(-dt / (fast ? Math.min(baseTau, 0.08) : baseTau * 1.6));
+          // colour: as before (big colour changes follow fast, small ones are smoothed)
+          const cDist = dark ? 0 : Math.max(Math.abs(t.r - sm.r), Math.abs(t.g - sm.g), Math.abs(t.b - sm.b));
+          const aC = 1 - Math.exp(-dt / (cDist > 0.4 ? Math.min(baseTau, 0.08) : baseTau));
+          // brightness: its own, slower smoothing ("Brightness smoothing": 0 % ≈ as fast as colour … 60 % ≈ 1 s … 100 % ≈ 3 s),
+          // which irons out the camera adjusting its exposure by itself
+          const aV = 1 - Math.exp(-dt / Math.max(baseTau * 1.6, 0.2 * Math.pow(15, p.bsmooth / 100)));
           sm.v += (t.v - sm.v) * aV;
           if (!dark) { sm.r += (t.r - sm.r) * aC; sm.g += (t.g - sm.g) * aC; sm.b += (t.b - sm.b) * aC; }  // in the dark the colour is just noise: keep it
         }
