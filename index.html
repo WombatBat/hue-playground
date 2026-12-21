@@ -527,8 +527,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.6";
+const APP_VERSION = "3.7";
 const CHANGELOG = [
+  { v: "3.7", date: "21 Dec 2026", items: ["TV sync (camera): fixes the blue (or other) tint of the camera picture. When the TV is found, the app looks at the white parts of the screen (a menu, a browser bar) and corrects the camera's colours from them, for the preview and for the lights. For the best result keep something white on the TV when you start.", "If there's no white on screen at that moment, the correction from last time is used. Double-tap the preview with something white on screen to measure again.", "The app now tells you whether your phone lets it lock the camera's colours and exposure. If it doesn't, the camera may adjust itself a little as your lights change colour.", "The preview is no longer slightly darkened."] },
   { v: "3.6", date: "21 Dec 2026", items: ["TV sync (camera): after pressing Start you now get time to put the phone in place (8 seconds by default, adjustable with \"Start delay\", up to 30 s). The preview is live during the countdown so you can aim the camera at the TV; tap the preview to start sooner.", "With \"Black phone screen\" on, the screen only goes black once the TV is found and the sync is running, so you can still aim the camera first."] },
   { v: "3.5", date: "21 Dec 2026", items: ["New 📺 TV sync (camera) on the Effects tab: point your phone's camera at the TV and your lights take on the colours at the edges of the picture. It works with everything, including Netflix, Disney+ and sports apps in 4K HDR, because the camera simply looks at the screen.", "The phone doesn't have to be in front of the TV: put it to the side at an angle. The app finds the TV by itself (keep something bright on screen for a few seconds when you start) and corrects the angle.", "The first time, each light blinks once so the app can see which side of the TV it's on (left, right, top, bottom, or the whole picture for lights behind the TV). Tap a light's name in the preview to change its side.", "Smooth but quick: small changes and camera noise are smoothed out, scene cuts follow fast, dark scenes don't flicker, and each light fades between updates. Adjust Responsiveness, Max light (keeps HDR highlights from blasting the room), Min light, Colour boost and Black level while it runs.", "If it ever gets the TV wrong, drag the four corners in the preview, or double-tap the preview to search again.", "Uses the ultra-wide camera when the phone has one, and keeps the screen awake. Optional: a black phone screen while it runs."] },
   { v: "3.4", date: "11 Dec 2026", items: ["New 🌙 Sleep mode on the Effects tab: lie in a dark room and watch (or feel, with eyes closed) slow, dim breaths of warm light. One light at a time glows up and fades back into darkness, about five breaths a minute, each from a different light, with the colour drifting gently.", "Works in one room only: pick the room on the card before you start. Other rooms and the Lights tab selection are left alone.", "Colours: Ember (amber, peach, soft rose; the default), Deep red, or Dusk. Brightness, breath length and the dark pause between breaths are adjustable.", "Sleep timer (30 min by default): the breaths slowly get longer and dimmer, then the room stays dark. Stopping also leaves the lights off.", "While it runs, the phone screen turns fully black but stays awake so the effect keeps going. Tap the black screen to show the Stop button."] },
@@ -1346,7 +1347,7 @@ const EFFECTS = [
       night.done();
     } },
   { name: "TV sync (camera)", wide: true, viz: true, vizTall: true,
-    desc: "Press Start, then you get a few seconds (Start delay) to put the phone in place, with a live preview to aim it; tap the preview to start sooner. Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect) and works out which side of the TV each light is on (each light blinks once the first time). Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name in the preview to change its side. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
+    desc: "Press Start, then you get a few seconds (Start delay) to put the phone in place, with a live preview to aim it; tap the preview to start sooner. Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect, ideally with some white on it like a menu or browser bar, so the camera's colours can be corrected) and works out which side of the TV each light is on (each light blinks once the first time). Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name in the preview to change its side. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
     params: [
       { key: "delay", label: "Start delay", type: "range", min: 0, max: 30, step: 1, value: 8, unit: " s" },
       { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
@@ -1356,6 +1357,7 @@ const EFFECTS = [
       { key: "black", label: "Black level", type: "range", min: 0, max: 40, step: 1, value: 12, unit: "%" },
       { key: "offBlack", label: "Switch lights off in black scenes (instead of a faint glow)", type: "checkbox", value: false },
       { key: "wide", label: "Use the ultra-wide camera if the phone has one", type: "checkbox", value: true },
+      { key: "wb", label: "Fix the camera's colour cast using white areas on the TV (measured when the TV is found)", type: "checkbox", value: true },
       { key: "lockExp", label: "Lock the camera's exposure once the TV is found (truer dark scenes, if the phone allows it)", type: "checkbox", value: true },
       { key: "relocate", label: "Find the lights' positions again on the next start (each light blinks once)", type: "checkbox", value: false },
       { key: "dark", label: "Black phone screen while running (tap it to show Stop)", type: "checkbox", value: false }
@@ -1394,7 +1396,13 @@ const EFFECTS = [
       const SW = 256, SH = Math.max(32, Math.round(SW * video.videoHeight / video.videoWidth)), NPX = SW * SH;
       const work = document.createElement("canvas"); work.width = SW; work.height = SH;
       const wg = work.getContext("2d", { willReadFrequently: true });
-      const grab = () => { wg.drawImage(video, 0, 0, SW, SH); return wg.getImageData(0, 0, SW, SH).data; };
+      // camera frame, with the colour-cast correction applied (the preview shows the corrected picture too)
+      const grab = () => {
+        wg.drawImage(video, 0, 0, SW, SH);
+        const im = wg.getImageData(0, 0, SW, SH), d = im.data, [gr, gg, gb] = S.gain;
+        if (gr !== 1 || gg !== 1 || gb !== 1) { for (let i = 0; i < d.length; i += 4) { d[i] *= gr; d[i + 1] *= gg; d[i + 2] *= gb; } wg.putImageData(im, 0, 0); }
+        return d;
+      };
       const lumOf = d => { const y = new Uint8Array(NPX); for (let i = 0; i < NPX; i++) y[i] = (d[4 * i] * 54 + d[4 * i + 1] * 183 + d[4 * i + 2] * 19) >> 8; return y; };
       let lastFrame = null;
 
@@ -1406,7 +1414,7 @@ const EFFECTS = [
       document.addEventListener("visibilitychange", onVis);
       let night = null;
       const cv = c.viz; if (cv) cv.style.aspectRatio = `${SW}/${SH}`;
-      const S = { quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
+      const S = { gain: [1, 1, 1], inside: null, quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
       const zs = {}; ZONES.forEach(z => zs[z] = { hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false });
       const saved = store.get("tvZones", {});
       ts.forEach(id => S.zones[id] = saved[id] || null);
@@ -1415,6 +1423,10 @@ const EFFECTS = [
       const setQuad = (qPx, manual) => {
         S.quad = qPx; S.H = tvHomography(qPx); S.manual = !!manual;
         store.set("tvQuad", qPx.map(p => [p[0] / SW, p[1] / SH]));
+        // every camera pixel on the screen (for the colour-cast measurement)
+        const ins = [];
+        for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) { const [u, v] = S.H.inv(x + 0.5, y + 0.5); if (u > 0.02 && u < 0.98 && v > 0.02 && v < 0.98) ins.push(y * SW + x); }
+        S.inside = Int32Array.from(ins);
         // pixel lists for each zone of the picture
         const m = 0.03, d = 0.22, R = { left: [m, d, m, 1 - m], right: [1 - d, 1 - m, m, 1 - m], top: [m, 1 - m, m, d], bottom: [m, 1 - m, 1 - d, 1 - m], whole: [m, 1 - m, m, 1 - m] };
         for (const z of ZONES) {
@@ -1474,7 +1486,7 @@ const EFFECTS = [
         const b = vizBox(), dpr = window.devicePixelRatio || 1;
         if (cv.width !== Math.round(b.W * dpr) || cv.height !== Math.round(b.H * dpr)) { cv.width = Math.round(b.W * dpr); cv.height = Math.round(b.H * dpr); }
         const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, b.W, b.H);
-        g.globalAlpha = 0.85; g.drawImage(work, b.ox, b.oy, SW * b.k, SH * b.k); g.globalAlpha = 1;
+        g.drawImage(work, b.ox, b.oy, SW * b.k, SH * b.k);
         const P = (x, y) => [b.ox + x * b.k, b.oy + y * b.k];
         if (S.H) {
           const used = new Set(ts.map(id => S.zones[id]?.zone || "whole"));
@@ -1537,14 +1549,42 @@ const EFFECTS = [
         }
         S.placing = false;
       }
+      /* --- after finding the TV: lock the camera, then measure its colour cast on the white parts of the screen --- */
+      const afterDetect = async () => {
+        const locked = [];
+        if (c.params.lockExp) {
+          try {
+            const caps = track.getCapabilities?.() || {};
+            if (caps.whiteBalanceMode?.includes("manual")) { await track.applyConstraints({ advanced: [{ whiteBalanceMode: "manual" }] }); locked.push("colour"); }
+            if (caps.exposureMode?.includes("manual")) { await track.applyConstraints({ advanced: [{ exposureMode: "manual" }] }); locked.push("exposure"); }
+          } catch {}
+        }
+        let wb = "off";
+        if (c.params.wb && S.inside?.length) {
+          S.gain = [1, 1, 1];
+          await c.sleep(300);
+          let r = 0, g = 0, bl = 0, n = 0;
+          for (let f = 0; f < 6; f++) {
+            checkCam(); const d = lastFrame = grab(), ins = S.inside;
+            const lum = i => d[4 * i] * 54 + d[4 * i + 1] * 183 + d[4 * i + 2] * 19;
+            const top = Array.from(ins).sort((a, b) => lum(b) - lum(a)).slice(0, Math.max(20, Math.round(ins.length * 0.03)));
+            for (const i of top) { r += d[4 * i]; g += d[4 * i + 1]; bl += d[4 * i + 2]; n++; }
+            drawViz(); await c.sleep(60);
+          }
+          r /= n; g /= n; bl /= n;
+          const L = (r + g + bl) / 3, sat = (Math.max(r, g, bl) - Math.min(r, g, bl)) / Math.max(r, g, bl, 1);
+          if (L > 100 && sat < 0.55) {   // bright and nearly neutral: this is something white on the TV, seen through the camera's tint
+            S.gain = [L / r, L / g, L / bl].map(k => clamp(k, 0.55, 1.8)); store.set("tvGain", S.gain); wb = "measured";
+          } else { const old = store.get("tvGain", null); if (old) { S.gain = old; wb = "last"; } else wb = "nowhite"; }
+        }
+        const msg = [
+          wb === "measured" ? "Camera colours corrected using white on the TV." : wb === "last" ? "No white on the TV right now: using the colour correction from last time (double-tap the preview with something white on screen to measure again)." : wb === "nowhite" ? "No white on the TV right now, so the camera's colour cast isn't corrected (double-tap the preview with something white on screen to measure)." : "",
+          locked.length ? `Camera ${locked.join(" and ")} locked.` : c.params.lockExp ? "This browser doesn't let the page lock the camera's colours, so they may drift a little when the room light changes." : ""
+        ].filter(Boolean).join(" ");
+        if (msg) { c.status(msg); await c.sleep(2500); }
+      };
       await detect();
-      if (c.params.lockExp) {
-        try {
-          const caps = track.getCapabilities?.() || {};
-          if (caps.exposureMode?.includes("manual")) await track.applyConstraints({ advanced: [{ exposureMode: "manual" }] });
-          if (caps.whiteBalanceMode?.includes("manual")) await track.applyConstraints({ advanced: [{ whiteBalanceMode: "manual" }] });
-        } catch {}
-      }
+      await afterDetect();
 
       /* --- 2. which side of the TV is each light on? --- */
       const toFind = c.params.relocate ? ts : ts.filter(id => !S.zones[id]);
@@ -1587,7 +1627,7 @@ const EFFECTS = [
         checkCam();
         const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
         const p = c.params;
-        if (S.redetect) { S.redetect = false; await detect(); S.phase = ""; continue; }
+        if (S.redetect) { S.redetect = false; await detect(); await afterDetect(); S.phase = ""; continue; }
         const d = lastFrame = grab();
         const black = p.black / 100, boost = p.sat / 100;
         const baseTau = 1.5 * Math.pow(0.04, p.resp / 100), fastTau = Math.min(baseTau, 0.1);
