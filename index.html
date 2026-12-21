@@ -109,6 +109,7 @@ h2:first-child{margin-top:4px}
 .mopts label{display:flex;gap:8px;align-items:center;font-size:13.5px;margin:6px 0;cursor:pointer}
 .mlog{max-height:220px;overflow:auto;font-size:13.5px}.mlog div{padding:4px 0;border-bottom:1px solid var(--line)}
 .fxviz{width:100%;height:90px;display:block;background:#0b0c10;border:1px solid var(--line);border-radius:10px}
+.fxviz.tall{height:auto;aspect-ratio:16/9;max-width:720px}
 @media (min-width:900px){.fx.wide .ctrl{max-width:560px}}
 .room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
 @media (max-width:1000px){.room3d-wrap{grid-template-columns:1fr}}
@@ -513,7 +514,7 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
   </div>
 </div>
 <div id="toast"></div>
-<div id="nightScreen"><div class="nsHint">Sleep mode · tap to show controls</div><div class="nsCtl"><div id="nsText">Sleep mode</div><div class="row"><button id="nsStop">Stop sleep mode</button><button id="nsHide">Keep the screen black</button></div></div></div>
+<div id="nightScreen"><div class="nsHint" id="nsHint">Sleep mode · tap to show controls</div><div class="nsCtl"><div id="nsText">Sleep mode</div><div class="row"><button id="nsStop">Stop sleep mode</button><button id="nsHide">Keep the screen black</button></div></div></div>
 <div id="whatsNew" class="wn-overlay">
   <div class="modal">
     <h3 id="wnTitle">Updated!</h3>
@@ -526,8 +527,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.4";
+const APP_VERSION = "3.5";
 const CHANGELOG = [
+  { v: "3.5", date: "21 Dec 2026", items: ["New 📺 TV sync (camera) on the Effects tab: point your phone's camera at the TV and your lights take on the colours at the edges of the picture. It works with everything, including Netflix, Disney+ and sports apps in 4K HDR, because the camera simply looks at the screen.", "The phone doesn't have to be in front of the TV: put it to the side at an angle. The app finds the TV by itself (keep something bright on screen for a few seconds when you start) and corrects the angle.", "The first time, each light blinks once so the app can see which side of the TV it's on (left, right, top, bottom, or the whole picture for lights behind the TV). Tap a light's name in the preview to change its side.", "Smooth but quick: small changes and camera noise are smoothed out, scene cuts follow fast, dark scenes don't flicker, and each light fades between updates. Adjust Responsiveness, Max light (keeps HDR highlights from blasting the room), Min light, Colour boost and Black level while it runs.", "If it ever gets the TV wrong, drag the four corners in the preview, or double-tap the preview to search again.", "Uses the ultra-wide camera when the phone has one, and keeps the screen awake. Optional: a black phone screen while it runs."] },
   { v: "3.4", date: "11 Dec 2026", items: ["New 🌙 Sleep mode on the Effects tab: lie in a dark room and watch (or feel, with eyes closed) slow, dim breaths of warm light. One light at a time glows up and fades back into darkness, about five breaths a minute, each from a different light, with the colour drifting gently.", "Works in one room only: pick the room on the card before you start. Other rooms and the Lights tab selection are left alone.", "Colours: Ember (amber, peach, soft rose; the default), Deep red, or Dusk. Brightness, breath length and the dark pause between breaths are adjustable.", "Sleep timer (30 min by default): the breaths slowly get longer and dimmer, then the room stays dark. Stopping also leaves the lights off.", "While it runs, the phone screen turns fully black but stays awake so the effect keeps going. Tap the black screen to show the Stop button."] },
   { v: "3.3", date: "7 Dec 2026", items: ["Alerts: choose exactly which lights flash. The Alerts tab now lists your lights by room: tap a light to add or remove it, or tap a room name to switch the whole room. The list always shows which lights the flash uses right now.", "Download the helper config again afterwards so the PC helper uses the new choice too."] },
   { v: "3.2", date: "7 Dec 2026", items: ["Hyperspace: new option \"Add black (off) to the cycle\". The tunnel gets dark gaps that roll past you, and lights switch fully off in them. The star streaks still flash through the dark. Off by default, and \"Reset to defaults\" turns it off again."] },
@@ -1037,6 +1039,139 @@ function resolveGroup(t) {
 const targets = () => { const t = resolveLights("selected"); return t.length ? t : Object.keys(data.lights).filter(id => data.lights[id].state?.reachable !== false); };
 function updateTargetCount() { $("#targetCount").textContent = resolveLights("selected").length || `all (${Object.keys(data.lights).length})`; }
 
+/* ---------- TV sync (camera): geometry helpers ---------- */
+// Projective map from the unit square (u,v) to a camera quad [TL, TR, BR, BL], plus its inverse.
+function tvHomography(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(den) > 1e-12) { g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den; }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3, f = y0;
+  const A = e - f * h, B = f * g - d, C = d * h - e * g, det = a * A + b * B + c * C;
+  const I = [A, c * h - b, b * f - c * e, B, a - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d].map(v => v / det);
+  return {
+    fwd: (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + c) / w, (d * u + e * v + f) / w]; },
+    inv: (x, y) => { const w = I[6] * x + I[7] * y + I[8]; return [(I[0] * x + I[1] * y + I[2]) / w, (I[3] * x + I[4] * y + I[5]) / w]; }
+  };
+}
+function tvPolyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; s += x1 * y2 - x2 * y1; } return s / 2; }
+function tvHull(pts) {
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+// Put 4 corners in screen order TL, TR, BR, BL (image coordinates, y down)
+function tvOrderQuad(q) {
+  if (tvPolyArea(q) < 0) q = q.slice().reverse();
+  let k = 0; q.forEach((p, i) => { if (p[0] + p[1] < q[k][0] + q[k][1]) k = i; });
+  return q.slice(k).concat(q.slice(0, k));
+}
+// Hull -> 4 corners: drop the least important vertex until 4 are left, then refit each side as a straight line.
+function tvHullToQuad(hull) {
+  if (hull.length < 4) return null;
+  let idx = hull.map((_, i) => i);
+  const tri = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  while (idx.length > 4) {
+    let mi = 0, mv = Infinity;
+    for (let i = 0; i < idx.length; i++) {
+      const v = tri(hull[idx[(i - 1 + idx.length) % idx.length]], hull[idx[i]], hull[idx[(i + 1) % idx.length]]);
+      if (v < mv) { mv = v; mi = i; }
+    }
+    idx.splice(mi, 1);
+  }
+  const approx = idx.map(i => hull[i]);
+  // least-squares line through the hull points of each side
+  const lines = idx.map((s, k) => {
+    const e = idx[(k + 1) % 4], pts = [];
+    for (let i = s; ; i = (i + 1) % hull.length) { pts.push(hull[i]); if (i === e) break; }
+    let mx = 0, my = 0; pts.forEach(p => { mx += p[0]; my += p[1]; }); mx /= pts.length; my /= pts.length;
+    let sxx = 0, syy = 0, sxy = 0; pts.forEach(p => { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    return { p: [mx, my], d: [Math.cos(ang), Math.sin(ang)] };
+  });
+  const diag = Math.hypot(approx[0][0] - approx[2][0], approx[0][1] - approx[2][1]);
+  const quad = approx.map((a, k) => {
+    const L1 = lines[(k + 3) % 4], L2 = lines[k];
+    const den = L1.d[0] * L2.d[1] - L1.d[1] * L2.d[0];
+    if (Math.abs(den) < 1e-6) return a;
+    const t = ((L2.p[0] - L1.p[0]) * L2.d[1] - (L2.p[1] - L1.p[1]) * L2.d[0]) / den;
+    const x = [L1.p[0] + t * L1.d[0], L1.p[1] + t * L1.d[1]];
+    return Math.hypot(x[0] - a[0], x[1] - a[1]) < diag * 0.08 ? x : a;
+  });
+  return tvOrderQuad(quad);
+}
+// Find the TV in a "brightest value seen" luminance image. Returns a quad in pixel coordinates or null.
+function tvFindScreen(img, W, H) {
+  const N = W * H, hist = new Float64Array(256);
+  for (let i = 0; i < N; i++) hist[img[i]]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sB = 0, wB = 0, best = 0, thr = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break;
+    sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > best) { best = v; thr = t; }
+  }
+  thr = Math.max(thr, 40);
+  let mask = new Uint8Array(N);
+  for (let i = 0; i < N; i++) mask[i] = img[i] > thr ? 1 : 0;
+  // close 1-px gaps (dark spots in the picture)
+  const morph = (src, grow) => {
+    const out = new Uint8Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v = grow ? 0 : 1;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy, s = xx < 0 || yy < 0 || xx >= W || yy >= H ? 0 : src[yy * W + xx];
+        if (grow ? s : !s) { v = grow ? 1 : 0; }
+      }
+      out[y * W + x] = v;
+    }
+    return out;
+  };
+  mask = morph(morph(mask, true), false);
+  const lab = new Int32Array(N), stack = new Int32Array(N);
+  let n = 0, bestQ = null, bestScore = 0;
+  for (let i0 = 0; i0 < N; i0++) {
+    if (!mask[i0] || lab[i0]) continue;
+    n++; let sp = 0, area = 0; stack[sp++] = i0; lab[i0] = n;
+    const rowL = new Int32Array(H).fill(W), rowR = new Int32Array(H).fill(-1);
+    let edge = 0;
+    while (sp) {
+      const i = stack[--sp], x = i % W, y = (i / W) | 0; area++;
+      if (x < rowL[y]) rowL[y] = x; if (x > rowR[y]) rowR[y] = x;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++;
+      if (x > 0 && mask[i - 1] && !lab[i - 1]) { lab[i - 1] = n; stack[sp++] = i - 1; }
+      if (x < W - 1 && mask[i + 1] && !lab[i + 1]) { lab[i + 1] = n; stack[sp++] = i + 1; }
+      if (y > 0 && mask[i - W] && !lab[i - W]) { lab[i - W] = n; stack[sp++] = i - W; }
+      if (y < H - 1 && mask[i + W] && !lab[i + W]) { lab[i + W] = n; stack[sp++] = i + W; }
+    }
+    if (area < N * 0.004) continue;
+    const pts = [];
+    for (let y = 0; y < H; y++) if (rowR[y] >= 0) pts.push([rowL[y], y], [rowL[y], y + 1], [rowR[y] + 1, y], [rowR[y] + 1, y + 1]);
+    const q = tvHullToQuad(tvHull(pts));
+    if (!q) continue;
+    const qa = tvPolyArea(q);
+    if (qa <= 0) continue;
+    const fill = area / qa;
+    const sides = q.map((p, k) => Math.hypot(q[(k + 1) % 4][0] - p[0], q[(k + 1) % 4][1] - p[1]));
+    if (fill < 0.8 || fill > 1.15 || Math.min(...sides) < 6) continue;
+    const score = area * fill * fill * (edge > 0.25 * Math.sqrt(area) ? 0.5 : 1);  // a TV cut off by the frame edge is less likely
+    if (score > bestScore) { bestScore = score; bestQ = q; }
+  }
+  return bestQ;
+}
+// Which side of the TV a light sits on, from its glow centre in screen coordinates (u,v; 0..1 = on the screen)
+function tvZoneOf(u, v) {
+  const dx = (u - 0.5) * 16 / 9, dy = v - 0.5;   // in screen heights
+  if (Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35) return "whole";
+  if (dy < 0 && -dy > Math.abs(dx) * 0.8) return "top";
+  if (dy > 0 && dy > Math.abs(dx) * 0.8) return "bottom";
+  return dx < 0 ? "left" : "right";
+}
+
 /* ---------- Effects ---------- */
 const speed = () => Math.pow(2, +$("#speed").value);
 $("#speed").addEventListener("input", () => { $("#speedLabel").textContent = (+speed().toFixed(2)) + "×"; });
@@ -1165,7 +1300,7 @@ const EFFECTS = [
         dusk: ["#ff8a3a", "#ff6f61", "#e8708f", "#b98cff", "#ff7f6a"]
       };
       const room = data.groups[c.params.room]?.name || "the room";
-      const night = sleepScreen.open(room);
+      const night = sleepScreen.open({ text: `Sleep mode · ${room}`, hint: "Sleep mode · tap to show controls", stop: "Stop sleep mode" });
       const offAll = (t = 3000) => ts.forEach(id => { if (data.lights[id].state?.on) setLight(id, { on: false, transition: t }); });
       // if the page is put away, iOS pauses it: never leave a light glowing in the middle of a breath
       const onHide = () => { if (document.hidden) offAll(2000); };
@@ -1208,6 +1343,291 @@ const EFFECTS = [
       document.removeEventListener("visibilitychange", onHide);
       offAll(3000);
       night.done();
+    } },
+  { name: "TV sync (camera)", wide: true, viz: true, vizTall: true,
+    desc: "Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect) and works out which side of the TV each light is on (each light blinks once the first time). Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name in the preview to change its side. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
+    params: [
+      { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
+      { key: "bright", label: "Max light", type: "range", min: 10, max: 100, step: 5, value: 80, unit: "%" },
+      { key: "floor", label: "Min light", type: "range", min: 0, max: 30, step: 1, value: 3, unit: "%" },
+      { key: "sat", label: "Colour boost", type: "range", min: 100, max: 250, step: 10, value: 140, unit: "%" },
+      { key: "black", label: "Black level", type: "range", min: 0, max: 40, step: 1, value: 12, unit: "%" },
+      { key: "offBlack", label: "Switch lights off in black scenes (instead of a faint glow)", type: "checkbox", value: false },
+      { key: "wide", label: "Use the ultra-wide camera if the phone has one", type: "checkbox", value: true },
+      { key: "lockExp", label: "Lock the camera's exposure once the TV is found (truer dark scenes, if the phone allows it)", type: "checkbox", value: true },
+      { key: "relocate", label: "Find the lights' positions again on the next start (each light blinks once)", type: "checkbox", value: false },
+      { key: "dark", label: "Black phone screen while running (tap it to show Stop)", type: "checkbox", value: false }
+    ],
+    async run(c, ts) {
+      const FX = EFFECTS.find(e => e.name === "TV sync (camera)");
+      ts = ts.filter(id => data.lights[id]?.state?.reachable !== false && hasBri(data.lights[id]));
+      if (!ts.length) throw new Error("None of the target lights are reachable");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera here. Open the app over https (the GitHub Pages link).");
+      const ZONES = ["left", "right", "top", "bottom", "whole"];
+      const ZNAME = { left: "Left", right: "Right", top: "Top", bottom: "Bottom", whole: "Whole" };
+
+      /* --- camera --- */
+      const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      const gum = video => navigator.mediaDevices.getUserMedia({ video, audio: false });
+      let stream;
+      try { stream = await gum({ ...base, facingMode: { ideal: "environment" } }); }
+      catch (e) { throw new Error("Camera access was refused. Allow it in the browser (Safari: aA menu → Website Settings → Camera)."); }
+      if (c.params.wide) {
+        try {
+          const devs = await navigator.mediaDevices.enumerateDevices();
+          const uw = devs.find(d => d.kind === "videoinput" && /ultra ?-?wide|ultraweit|ultraszerok/i.test(d.label));
+          if (uw && uw.deviceId !== stream.getVideoTracks()[0].getSettings().deviceId) {
+            stream.getTracks().forEach(t => t.stop());
+            try { stream = await gum({ ...base, deviceId: { exact: uw.deviceId } }); }
+            catch { stream = await gum({ ...base, facingMode: { ideal: "environment" } }); }
+          }
+        } catch {}
+      }
+      const track = stream.getVideoTracks()[0];
+      const video = document.createElement("video");
+      video.muted = true; video.playsInline = true; video.setAttribute("playsinline", ""); video.srcObject = stream;
+      try { await video.play(); } catch {}
+      for (let i = 0; i < 100 && !video.videoWidth; i++) await c.sleep(50);
+      if (!video.videoWidth) { stream.getTracks().forEach(t => t.stop()); throw new Error("The camera didn't start. Close other apps using it and try again."); }
+      const SW = 256, SH = Math.max(32, Math.round(SW * video.videoHeight / video.videoWidth)), NPX = SW * SH;
+      const work = document.createElement("canvas"); work.width = SW; work.height = SH;
+      const wg = work.getContext("2d", { willReadFrequently: true });
+      const grab = () => { wg.drawImage(video, 0, 0, SW, SH); return wg.getImageData(0, 0, SW, SH).data; };
+      const lumOf = d => { const y = new Uint8Array(NPX); for (let i = 0; i < NPX; i++) y[i] = (d[4 * i] * 54 + d[4 * i + 1] * 183 + d[4 * i + 2] * 19) >> 8; return y; };
+      let lastFrame = null;
+
+      /* --- lights, page, cleanup --- */
+      const snap = snapshot(ts);
+      let wake = null; const lockWake = async () => { try { wake = await navigator.wakeLock?.request("screen"); } catch {} };
+      await lockWake();
+      const onVis = () => { if (!document.hidden) { lockWake(); video.play().catch(() => {}); } };
+      document.addEventListener("visibilitychange", onVis);
+      const night = c.params.dark ? sleepScreen.open({ text: "TV sync", hint: "TV sync · tap to show controls", stop: "Stop TV sync" }) : null;
+      const cv = c.viz; if (cv) cv.style.aspectRatio = `${SW}/${SH}`;
+      const S = { quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
+      const zs = {}; ZONES.forEach(z => zs[z] = { hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false });
+      const saved = store.get("tvZones", {});
+      ts.forEach(id => S.zones[id] = saved[id] || null);
+      const ptr = { drag: -1, downAt: 0, lastTap: 0, moved: false, legend: [] };
+      const toQuadPx = q => q.map(p => [p[0] * SW, p[1] * SH]);
+      const setQuad = (qPx, manual) => {
+        S.quad = qPx; S.H = tvHomography(qPx); S.manual = !!manual;
+        store.set("tvQuad", qPx.map(p => [p[0] / SW, p[1] / SH]));
+        // pixel lists for each zone of the picture
+        const m = 0.03, d = 0.22, R = { left: [m, d, m, 1 - m], right: [1 - d, 1 - m, m, 1 - m], top: [m, 1 - m, m, d], bottom: [m, 1 - m, 1 - d, 1 - m], whole: [m, 1 - m, m, 1 - m] };
+        for (const z of ZONES) {
+          const [u0, u1, v0, v1] = R[z], nu = z === "top" || z === "bottom" || z === "whole" ? 20 : 8, nv = z === "left" || z === "right" || z === "whole" ? 14 : 6, idx = [];
+          for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+            const [x, y] = S.H.fwd(u0 + (u1 - u0) * (i + 0.5) / nu, v0 + (v1 - v0) * (j + 0.5) / nv);
+            const xi = Math.floor(x), yi = Math.floor(y);
+            if (xi >= 0 && yi >= 0 && xi < SW && yi < SH) idx.push(yi * SW + xi);
+          }
+          S.sample[z] = Int32Array.from(idx);
+        }
+      };
+      const vizBox = () => { const W = cv.clientWidth, Hh = cv.clientHeight, k = Math.min(W / SW, Hh / SH); return { W, H: Hh, k, ox: (W - SW * k) / 2, oy: (Hh - SH * k) / 2 }; };
+      const evPos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      const onDown = e => {
+        if (!S.quad) return;
+        const [x, y] = evPos(e), b = vizBox();
+        ptr.moved = false; ptr.downAt = performance.now(); ptr.drag = -1;
+        S.quad.forEach((p, i) => { if (Math.hypot(b.ox + p[0] * b.k - x, b.oy + p[1] * b.k - y) < 26) ptr.drag = i; });
+        if (ptr.drag >= 0) { cv.setPointerCapture?.(e.pointerId); e.preventDefault(); }
+      };
+      const onMove = e => {
+        if (ptr.drag < 0) return;
+        const [x, y] = evPos(e), b = vizBox();
+        const q = S.quad.map(p => p.slice()); q[ptr.drag] = [clamp((x - b.ox) / b.k, 0, SW), clamp((y - b.oy) / b.k, 0, SH)];
+        if (tvPolyArea(q) > 20) { setQuad(q, true); ptr.moved = true; }
+        e.preventDefault();
+      };
+      const onUp = e => {
+        const wasDrag = ptr.drag >= 0; ptr.drag = -1;
+        if (wasDrag && ptr.moved) return;
+        const [x, y] = evPos(e), now = performance.now();
+        const hit = ptr.legend.find(L => x >= L.x && x <= L.x + L.w && y >= L.y && y <= L.y + L.h);
+        if (hit) {  // tap a light's name: move it to the next side
+          const cur = S.zones[hit.id]?.zone || "whole", nz = ZONES[(ZONES.indexOf(cur) + 1) % ZONES.length];
+          S.zones[hit.id] = { ...(S.zones[hit.id] || {}), zone: nz, manual: true };
+          store.set("tvZones", { ...store.get("tvZones", {}), [hit.id]: S.zones[hit.id] });
+          c.status(`${data.lights[hit.id].name} → ${ZNAME[nz]}`); return;
+        }
+        if (now - ptr.lastTap < 350) { S.redetect = true; ptr.lastTap = 0; } else ptr.lastTap = now;
+      };
+      if (cv) { cv.style.touchAction = "none"; cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove); cv.addEventListener("pointerup", onUp); }
+      c.onStop(() => {
+        stream.getTracks().forEach(t => t.stop()); video.srcObject = null;
+        document.removeEventListener("visibilitychange", onVis);
+        try { wake?.release(); } catch {}
+        night?.close();
+        if (cv) { cv.removeEventListener("pointerdown", onDown); cv.removeEventListener("pointermove", onMove); cv.removeEventListener("pointerup", onUp); cv.style.aspectRatio = ""; cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); }
+        restore(snap);
+      });
+      const checkCam = () => { if (track.readyState === "ended") throw new Error("The camera was switched off (phone locked or the app was in the background). Press Start again."); };
+
+      /* --- preview --- */
+      const drawViz = () => {
+        if (!cv || !lastFrame) return;
+        const b = vizBox(), dpr = window.devicePixelRatio || 1;
+        if (cv.width !== Math.round(b.W * dpr) || cv.height !== Math.round(b.H * dpr)) { cv.width = Math.round(b.W * dpr); cv.height = Math.round(b.H * dpr); }
+        const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, b.W, b.H);
+        g.globalAlpha = 0.85; g.drawImage(work, b.ox, b.oy, SW * b.k, SH * b.k); g.globalAlpha = 1;
+        const P = (x, y) => [b.ox + x * b.k, b.oy + y * b.k];
+        if (S.H) {
+          const used = new Set(ts.map(id => S.zones[id]?.zone || "whole"));
+          const band = { left: [-0.14, -0.02, 0, 1], right: [1.02, 1.14, 0, 1], top: [0, 1, -0.2, -0.04], bottom: [0, 1, 1.04, 1.2] };
+          for (const z of ["left", "right", "top", "bottom"]) {
+            if (!used.has(z)) continue;
+            const [u0, u1, v0, v1] = band[z], sm = zs[z].sm;
+            g.fillStyle = `rgba(${Math.round(sm.r * 255)},${Math.round(sm.g * 255)},${Math.round(sm.b * 255)},${0.25 + 0.75 * sm.v})`;
+            g.beginPath(); [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach(([u, v], i) => { const [x, y] = P(...S.H.fwd(u, v)); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.fill();
+          }
+          g.strokeStyle = S.manual ? "#ffd166" : "#7cf"; g.lineWidth = 2; g.beginPath();
+          S.quad.forEach((p, i) => { const [x, y] = P(...p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.stroke();
+          S.quad.forEach(p => { const [x, y] = P(...p); g.beginPath(); g.arc(x, y, 7, 0, 7); g.fillStyle = "rgba(0,0,0,.5)"; g.fill(); g.stroke(); });
+          if (used.has("whole")) { const sm = zs.whole.sm, [x, y] = P(...S.H.fwd(0.5, 0.5)); g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = `rgb(${Math.round(sm.r * 255)},${Math.round(sm.g * 255)},${Math.round(sm.b * 255)})`; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.stroke(); }
+          // where each light was seen
+          g.font = "11px system-ui, sans-serif";
+          ts.forEach(id => { const z = S.zones[id]; if (z?.u == null) return; const [x, y] = P(...S.H.fwd(z.u, z.v)); if (x < -20 || y < -20 || x > b.W + 20 || y > b.H + 20) return; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#fff"; g.fill(); });
+        }
+        // legend: light → side (tap to change)
+        g.font = "12px system-ui, sans-serif"; g.textBaseline = "top"; ptr.legend = [];
+        ts.forEach((id, i) => {
+          const t = `${data.lights[id].name}: ${ZNAME[S.zones[id]?.zone || "whole"]}`, w = g.measureText(t).width + 10, x = 6, y = 6 + i * 20;
+          g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(x, y, w, 18); g.fillStyle = "#e8eaf0"; g.fillText(t, x + 5, y + 3);
+          ptr.legend.push({ id, x, y, w, h: 18 });
+        });
+        if (S.phase) { g.fillStyle = "rgba(0,0,0,.6)"; const w = g.measureText(S.phase).width + 12; g.fillRect(b.W - w - 6, b.H - 24, w, 18); g.fillStyle = "#7cf"; g.fillText(S.phase, b.W - w, b.H - 21); }
+      };
+
+      /* --- 1. find the TV --- */
+      const detect = async () => {
+        S.phase = "searching for the TV"; S.manual = false;
+        ts.forEach(id => c.set(id, { on: false, transitiontime: 2 }));   // their glow must not look like a screen
+        for (let attempt = 1; ; attempt++) {
+          c.status(attempt === 1 ? "Looking for the TV… keep something bright on the screen for a few seconds (the TV home screen is perfect)." : `Still looking (try ${attempt})… make the picture bright for a moment and check that the whole TV is in view.`);
+          const mx = new Uint8Array(NPX), t0 = performance.now(); let frames = 0;
+          while (performance.now() - t0 < 2500 || frames < 12) {
+            checkCam(); const y = lumOf(lastFrame = grab());
+            for (let i = 0; i < NPX; i++) if (y[i] > mx[i]) mx[i] = y[i];
+            frames++; drawViz(); await c.sleep(60);
+          }
+          const q = tvFindScreen(mx, SW, SH);
+          if (q) { setQuad(q, false); return true; }
+          if (attempt >= 3) {
+            const last = store.get("tvQuad", null);
+            setQuad(last ? toQuadPx(last) : toQuadPx([[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]), true);
+            c.status("Couldn't find the TV by itself. Drag the four corners in the preview onto the corners of the screen, or double-tap the preview to search again.");
+            await c.sleep(2500);
+            return false;
+          }
+        }
+      };
+      await detect();
+      if (c.params.lockExp) {
+        try {
+          const caps = track.getCapabilities?.() || {};
+          if (caps.exposureMode?.includes("manual")) await track.applyConstraints({ advanced: [{ exposureMode: "manual" }] });
+          if (caps.whiteBalanceMode?.includes("manual")) await track.applyConstraints({ advanced: [{ whiteBalanceMode: "manual" }] });
+        } catch {}
+      }
+
+      /* --- 2. which side of the TV is each light on? --- */
+      const toFind = c.params.relocate ? ts : ts.filter(id => !S.zones[id]);
+      if (toFind.length) {
+        S.phase = "locating lights";
+        const avg = async n => { const acc = new Float32Array(NPX); for (let k = 0; k < n; k++) { checkCam(); const y = lumOf(lastFrame = grab()); for (let i = 0; i < NPX; i++) acc[i] += y[i]; drawViz(); await c.sleep(50); } for (let i = 0; i < NPX; i++) acc[i] /= n; return acc; };
+        const settle = async ms => { for (let i = 0; i < 40 && queue.size; i++) await c.sleep(50); await c.sleep(ms); };
+        // the TV itself (plus a margin) is ignored: its picture changes all the time
+        const off = new Uint8Array(NPX);
+        for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) { const [u, v] = S.H.inv(x + 0.5, y + 0.5); off[y * SW + x] = u > -0.06 && u < 1.06 && v > -0.08 && v < 1.08 ? 1 : 0; }
+        ts.forEach(id => c.set(id, { on: false, transitiontime: 0 }));
+        await settle(900);
+        for (let k = 0; k < toFind.length; k++) {
+          const id = toFind[k], L = data.lights[id];
+          c.status(`Finding where each light is: ${L.name} blinks (${k + 1}/${toFind.length})… Tip: pause the video for this.`);
+          const before = await avg(4);
+          c.set(id, { on: true, bri: 254, color: "#ffffff", transitiontime: 0 });
+          await settle(700);
+          const after = await avg(4);
+          c.set(id, { on: false, transitiontime: 0 });
+          let w = 0, sx = 0, sy = 0;
+          for (let i = 0; i < NPX; i++) { if (off[i]) continue; const d = after[i] - before[i]; if (d > 8) { w += d; sx += d * (i % SW); sy += d * ((i / SW) | 0); } }
+          let res;
+          if (w < NPX * 0.08) res = { zone: "whole", u: null, v: null };   // not visible from the camera
+          else { const [u, v] = S.H.inv(sx / w + 0.5, sy / w + 0.5); res = { zone: tvZoneOf(u, v), u, v }; }
+          S.zones[id] = res;
+          store.set("tvZones", { ...store.get("tvZones", {}), [id]: res });
+          await settle(500);
+        }
+        if (c.params.relocate) setParam(FX, "relocate", false);
+      }
+
+      /* --- 3. sync --- */
+      S.phase = "";
+      const sent = {};
+      let last = performance.now(), lastSend = 0, lastStat = 0, lastViz = 0, sends = 0, sendT0 = performance.now();
+      const med3 = a => a.length < 3 ? a[a.length - 1] : Math.max(Math.min(a[0], a[1]), Math.min(Math.max(a[0], a[1]), a[2]));
+      while (true) {
+        checkCam();
+        const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
+        const p = c.params;
+        if (S.redetect) { S.redetect = false; await detect(); S.phase = ""; continue; }
+        const d = lastFrame = grab();
+        const black = p.black / 100, boost = p.sat / 100;
+        const baseTau = 1.5 * Math.pow(0.04, p.resp / 100), fastTau = Math.min(baseTau, 0.1);
+        for (const z of ZONES) {
+          const idx = S.sample[z]; if (!idx?.length) continue;
+          let sr = 0, sg = 0, sb = 0, sw = 0, sv = 0;
+          for (let k = 0; k < idx.length; k++) {
+            const o = idx[k] * 4, r = d[o], g = d[o + 1], bl = d[o + 2], mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
+            const v = mx / 255, s = mx ? (mx - mn) / mx : 0, w = 0.15 + s * v;     // colourful, bright pixels count more
+            sr += r * w; sg += g * w; sb += bl * w; sw += w; sv += v;
+          }
+          const Z = zs[z], meanV = sv / idx.length;
+          let r = sr / sw, g = sg / sw, bl = sb / sw;
+          const m = Math.max(r, g, bl, 1e-3); r /= m; g /= m; bl /= m;           // colour at full strength
+          const s0 = 1 - Math.min(r, g, bl), s1 = Math.min(1, s0 * boost);
+          if (s0 > 1e-3) { const k = s1 / s0; r = 1 - (1 - r) * k; g = 1 - (1 - g) * k; bl = 1 - (1 - bl) * k; }
+          const v = Math.pow(clamp((meanV - black) / Math.max(0.05, 1 - black), 0, 1), 1.2);
+          Z.hist.push({ r, g, b: bl, v, dark: meanV < black + 0.04 }); if (Z.hist.length > 3) Z.hist.shift();
+          const H3 = Z.hist, t = { r: med3(H3.map(h => h.r)), g: med3(H3.map(h => h.g)), b: med3(H3.map(h => h.b)), v: med3(H3.map(h => h.v)) };
+          const sm = Z.sm, dark = H3.every(h => h.dark);
+          if (!Z.have) { Object.assign(sm, t); Z.have = true; continue; }
+          const dist = Math.abs(t.v - sm.v) + (dark ? 0 : Math.max(Math.abs(t.r - sm.r), Math.abs(t.g - sm.g), Math.abs(t.b - sm.b)) * 0.6);
+          const a = 1 - Math.exp(-dt / (dist > 0.3 ? fastTau : baseTau));    // scene cuts follow fast, noise gets smoothed
+          sm.v += (t.v - sm.v) * a;
+          if (!dark) { sm.r += (t.r - sm.r) * a; sm.g += (t.g - sm.g) * a; sm.b += (t.b - sm.b) * a; }  // in the dark the colour is just noise: keep it
+        }
+        // send: the light furthest from where it should be (the bridge takes about 10 commands a second in total)
+        if (now - lastSend >= 100) {
+          let best = null, bestScore = 4;
+          for (const id of ts) {
+            const L = data.lights[id], sm = zs[S.zones[id]?.zone || "whole"].sm;
+            const fl = p.floor / 100, mxB = Math.max(fl, p.bright / 100);
+            const offNow = p.offBlack && sm.v < 0.02;
+            const bri = Math.round(clamp(1 + 253 * (fl + (mxB - fl) * sm.v), 1, 254));
+            const xy = hasColor(L) ? rgbToXy(sm.r * 255, sm.g * 255, sm.b * 255, gamutOf(L)) : null;
+            const s = sent[id];
+            const score = !s ? 999 : (s.off !== offNow ? 500 : offNow ? 0 : Math.abs(s.bri - bri) + (xy && s.xy ? Math.hypot(xy[0] - s.xy[0], xy[1] - s.xy[1]) * 500 : 0) + (now - s.t) / 1000);
+            if (score > bestScore) { bestScore = score; best = { id, bri, xy, off: offNow }; }
+          }
+          if (best) {
+            const tt = clamp(ts.length + 1, 2, 6);   // fade over about the time until this light's next update
+            const st = best.off ? { on: false, transitiontime: tt } : { on: true, bri: best.bri, transitiontime: tt };
+            if (!best.off && best.xy) st.xy = best.xy;
+            c.set(best.id, st); sent[best.id] = { bri: best.bri, xy: best.xy, off: best.off, t: now };
+            lastSend = now; sends++;
+          }
+        }
+        if (now - lastViz > 66) { lastViz = now; drawViz(); }
+        if (now - lastStat > 1000) {
+          lastStat = now;
+          const rate = sends / Math.max(1, (now - sendT0) / 1000); sends = 0; sendT0 = now;
+          c.status(`Syncing ${ts.length} light${ts.length > 1 ? "s" : ""} · ${rate.toFixed(1)} updates/s${S.manual ? " · corners set by hand" : ""} · double-tap the preview to find the TV again`);
+        }
+        await c.sleep(33);
+      }
     } },
   { name: "Rainbow wave", desc: "Colors roll smoothly across your lights.", async run(c, ts) {
       ts = colorTargets(ts); let t = 0;
@@ -2767,7 +3187,7 @@ let log = null;
 function renderEffects() {
   $("#fxGrid").innerHTML = EFFECTS.map(fx => `<div class="card fx${fx.wide ? " wide" : ""}" data-name="${esc(fx.name)}">
     <div class="fxname">${esc(fx.name)}</div><div class="desc">${esc(fx.desc)}</div>
-    ${fx.viz ? `<canvas class="fxviz"></canvas>` : ""}${paramHtml(fx)}<div class="fxstatus"></div>
+    ${fx.viz ? `<canvas class="fxviz${fx.vizTall ? " tall" : ""}"></canvas>` : ""}${paramHtml(fx)}<div class="fxstatus"></div>
     <div class="row"><button class="primary">Start</button>${fx.resettable ? `<button class="small" data-reset>Reset to defaults</button>` : ""}</div></div>`).join("");
   $$("#fxGrid .fx").forEach((card, i) => $("[data-reset]", card)?.addEventListener("click", () => resetParams(EFFECTS[i])));
   $$("#fxGrid .fx").forEach((card, i) => bindParams(card, EFFECTS[i]));
@@ -2800,8 +3220,8 @@ function renderEffects() {
 const sleepScreen = {
   wake: null, el: null, timer: null,
   async lock() { try { this.wake = await navigator.wakeLock?.request("screen"); } catch { this.wake = null; } },
-  open(room) {
-    this.el = $("#nightScreen"); this.el.className = "show"; $("#nightScreen .row").style.display = ""; $("#nsText").textContent = `Sleep mode · ${room}`;
+  open({ text, hint, stop }) {
+    this.el = $("#nightScreen"); this.el.className = "show"; $("#nightScreen .row").style.display = ""; $("#nsText").textContent = text; $("#nsHint").textContent = hint; $("#nsStop").textContent = stop;
     this.lock();
     this.onVis = () => { if (!document.hidden && this.el.classList.contains("show")) this.lock(); };
     document.addEventListener("visibilitychange", this.onVis);
@@ -2821,7 +3241,7 @@ $("#nightScreen").addEventListener("click", e => {
   const ns = $("#nightScreen");
   if (e.target.id === "nsStop") { stopCurrent(); ns.className = ""; return; }
   if (e.target.id === "nsHide") { ns.classList.remove("ctl"); return; }
-  if (!current || current.name !== "Sleep mode") { ns.className = ""; return; }
+  if (!current) { ns.className = ""; return; }
   ns.classList.add("ctl");
   clearTimeout(sleepScreen.timer); sleepScreen.timer = setTimeout(() => ns.classList.remove("ctl"), 8000);
 });
