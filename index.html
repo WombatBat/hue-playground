@@ -527,8 +527,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.7";
+const APP_VERSION = "3.8";
 const CHANGELOG = [
+  { v: "3.8", date: "21 Dec 2026", items: ["TV sync (camera): white and grey on the TV now give white light. Before, the camera's slight blue tint on white was treated as a colour and boosted, so the lights (and the room) turned blue. Colour boost now only strengthens real colours.", "Better at telling which side of the TV a light is on: lights behind or beside the TV (like Hue Play bars) are sorted left or right by where they are across the TV, even when most of their glow lands below it. A light shining above the TV is Top, and lights further away in the room follow the whole picture.", "To use the new side detection, tick \"Find the lights' positions again\" before you press Start (or tap a light's name in the preview to set its side by hand).", "The colour correction now ignores parts of the picture that are too bright for the camera, which measured the tint wrongly."] },
   { v: "3.7", date: "21 Dec 2026", items: ["TV sync (camera): fixes the blue (or other) tint of the camera picture. When the TV is found, the app looks at the white parts of the screen (a menu, a browser bar) and corrects the camera's colours from them, for the preview and for the lights. For the best result keep something white on the TV when you start.", "If there's no white on screen at that moment, the correction from last time is used. Double-tap the preview with something white on screen to measure again.", "The app now tells you whether your phone lets it lock the camera's colours and exposure. If it doesn't, the camera may adjust itself a little as your lights change colour.", "The preview is no longer slightly darkened."] },
   { v: "3.6", date: "21 Dec 2026", items: ["TV sync (camera): after pressing Start you now get time to put the phone in place (8 seconds by default, adjustable with \"Start delay\", up to 30 s). The preview is live during the countdown so you can aim the camera at the TV; tap the preview to start sooner.", "With \"Black phone screen\" on, the screen only goes black once the TV is found and the sync is running, so you can still aim the camera first."] },
   { v: "3.5", date: "21 Dec 2026", items: ["New 📺 TV sync (camera) on the Effects tab: point your phone's camera at the TV and your lights take on the colours at the edges of the picture. It works with everything, including Netflix, Disney+ and sports apps in 4K HDR, because the camera simply looks at the screen.", "The phone doesn't have to be in front of the TV: put it to the side at an angle. The app finds the TV by itself (keep something bright on screen for a few seconds when you start) and corrects the angle.", "The first time, each light blinks once so the app can see which side of the TV it's on (left, right, top, bottom, or the whole picture for lights behind the TV). Tap a light's name in the preview to change its side.", "Smooth but quick: small changes and camera noise are smoothed out, scene cuts follow fast, dark scenes don't flicker, and each light fades between updates. Adjust Responsiveness, Max light (keeps HDR highlights from blasting the room), Min light, Colour boost and Black level while it runs.", "If it ever gets the TV wrong, drag the four corners in the preview, or double-tap the preview to search again.", "Uses the ultra-wide camera when the phone has one, and keeps the screen awake. Optional: a black phone screen while it runs."] },
@@ -1166,12 +1167,12 @@ function tvFindScreen(img, W, H) {
   return bestQ;
 }
 // Which side of the TV a light sits on, from its glow centre in screen coordinates (u,v; 0..1 = on the screen)
+// Lights behind or around the TV (Play bars, lamps beside it) go by where they are across the TV;
+// a light shining above the TV is "top"; lights far away in the room follow the whole picture.
 function tvZoneOf(u, v) {
-  const dx = (u - 0.5) * 16 / 9, dy = v - 0.5;   // in screen heights
-  if (Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35) return "whole";
-  if (dy < 0 && -dy > Math.abs(dx) * 0.8) return "top";
-  if (dy > 0 && dy > Math.abs(dx) * 0.8) return "bottom";
-  return dx < 0 ? "left" : "right";
+  if (u < -0.6 || u > 1.6 || v < -0.8 || v > 1.8) return "whole";
+  if (v < -0.05 && u > 0.2 && u < 0.8) return "top";
+  return u < 0.4 ? "left" : u > 0.6 ? "right" : "whole";
 }
 
 /* ---------- Effects ---------- */
@@ -1567,10 +1568,13 @@ const EFFECTS = [
           for (let f = 0; f < 6; f++) {
             checkCam(); const d = lastFrame = grab(), ins = S.inside;
             const lum = i => d[4 * i] * 54 + d[4 * i + 1] * 183 + d[4 * i + 2] * 19;
-            const top = Array.from(ins).sort((a, b) => lum(b) - lum(a)).slice(0, Math.max(20, Math.round(ins.length * 0.03)));
+            // clipped pixels hide the real tint, so leave out anything already at full strength in a channel
+            const ok = Array.from(ins).filter(i => d[4 * i] < 250 && d[4 * i + 1] < 250 && d[4 * i + 2] < 250);
+            const top = ok.sort((a, b) => lum(b) - lum(a)).slice(0, Math.max(20, Math.round(ok.length * 0.03)));
             for (const i of top) { r += d[4 * i]; g += d[4 * i + 1]; bl += d[4 * i + 2]; n++; }
             drawViz(); await c.sleep(60);
           }
+          if (!n) n = r = g = bl = 1;
           r /= n; g /= n; bl /= n;
           const L = (r + g + bl) / 3, sat = (Math.max(r, g, bl) - Math.min(r, g, bl)) / Math.max(r, g, bl, 1);
           if (L > 100 && sat < 0.55) {   // bright and nearly neutral: this is something white on the TV, seen through the camera's tint
@@ -1642,7 +1646,8 @@ const EFFECTS = [
           const Z = zs[z], meanV = sv / idx.length;
           let r = sr / sw, g = sg / sw, bl = sb / sw;
           const m = Math.max(r, g, bl, 1e-3); r /= m; g /= m; bl /= m;           // colour at full strength
-          const s0 = 1 - Math.min(r, g, bl), s1 = Math.min(1, s0 * boost);
+          // a faint tint is just white seen through the camera: make it neutral, and only boost real colours
+          const s0 = 1 - Math.min(r, g, bl), s1 = Math.min(1, Math.max(0, (s0 - 0.12) / 0.88) * boost);
           if (s0 > 1e-3) { const k = s1 / s0; r = 1 - (1 - r) * k; g = 1 - (1 - g) * k; bl = 1 - (1 - bl) * k; }
           const v = Math.pow(clamp((meanV - black) / Math.max(0.05, 1 - black), 0, 1), 1.2);
           Z.hist.push({ r, g, b: bl, v, dark: meanV < black + 0.04 }); if (Z.hist.length > 3) Z.hist.shift();
