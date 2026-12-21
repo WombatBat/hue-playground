@@ -527,8 +527,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "3.9";
+const APP_VERSION = "4.0";
 const CHANGELOG = [
+  { v: "4.0", date: "21 Dec 2026", items: ["TV sync (camera): much better at finding the TV. It used to look for one bright patch, so in a lit room it could merge the TV with a bright wall or pick something like a highlight on a blanket instead.", "Now it tries many brightness levels, only accepts shapes that look like a rectangle seen at an angle, prefers a bright picture inside a darker frame (the TV's bezel), ignores things cut off by the edge of the camera picture, and finally snaps each side of the outline onto the edge of the picture.", "Your lights switch off when the countdown starts, so the camera has already adjusted to the darker room when it looks for the TV."] },
   { v: "3.9", date: "21 Dec 2026", items: ["TV sync (camera): the colour correction now keeps working the whole time. iOS keeps changing the camera's white balance (for example when your lights change colour) and doesn't let a web page control it, so the app now re-measures the tint whenever something nearly white is on the TV and gently follows it.", "New readout at the bottom of the preview: the current correction per colour (R/G/B), \"live\" while it's measuring, and whether the camera could be locked.", "Tip: if the TV looks washed out in the preview, untick \"Use the ultra-wide camera\". With the normal camera the TV fills more of the picture, so the camera exposes for the screen instead of the dark room."] },
   { v: "3.8", date: "21 Dec 2026", items: ["TV sync (camera): white and grey on the TV now give white light. Before, the camera's slight blue tint on white was treated as a colour and boosted, so the lights (and the room) turned blue. Colour boost now only strengthens real colours.", "Better at telling which side of the TV a light is on: lights behind or beside the TV (like Hue Play bars) are sorted left or right by where they are across the TV, even when most of their glow lands below it. A light shining above the TV is Top, and lights further away in the room follow the whole picture.", "To use the new side detection, tick \"Find the lights' positions again\" before you press Start (or tap a light's name in the preview to set its side by hand).", "The colour correction now ignores parts of the picture that are too bright for the camera, which measured the tint wrongly."] },
   { v: "3.7", date: "21 Dec 2026", items: ["TV sync (camera): fixes the blue (or other) tint of the camera picture. When the TV is found, the app looks at the white parts of the screen (a menu, a browser bar) and corrects the camera's colours from them, for the preview and for the lights. For the best result keep something white on the TV when you start.", "If there's no white on screen at that moment, the correction from last time is used. Double-tap the preview with something white on screen to measure again.", "The app now tells you whether your phone lets it lock the camera's colours and exposure. If it doesn't, the camera may adjust itself a little as your lights change colour.", "The preview is no longer slightly darkened."] },
@@ -1108,64 +1109,135 @@ function tvHullToQuad(hull) {
   });
   return tvOrderQuad(quad);
 }
-// Find the TV in a "brightest value seen" luminance image. Returns a quad in pixel coordinates or null.
+// Move each side of a found quad onto the sharpest bright-inside / dark-outside edge nearby (where the picture meets the bezel).
+function tvSnapQuad(img, W, H, q) {
+  const lum = (x, y) => {   // bilinear sample
+    if (x < 0 || y < 0 || x > W - 1.001 || y > H - 1.001) return null;
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * W + x0;
+    return (img[i] * (1 - fx) + img[i + 1] * fx) * (1 - fy) + (img[i + W] * (1 - fx) + img[i + W + 1] * fx) * fy;
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    const sides = q.map((A, k) => {
+      const B = q[(k + 1) % 4], len = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / len, (B[1] - A[1]) / len], nrm = [-d[1], d[0]];
+      const R = Math.max(4, Math.round(len * 0.12)), pts = [];
+      for (let s = 0; s < 24; s++) {
+        const t = 0.1 + 0.8 * (s + 0.5) / 24, P = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+        let bestG = 12, bestD = null;
+        for (let o = -R; o <= R; o += 0.5) {
+          const a = lum(P[0] + nrm[0] * (o + 1.5), P[1] + nrm[1] * (o + 1.5)), b = lum(P[0] + nrm[0] * (o - 1.5), P[1] + nrm[1] * (o - 1.5));
+          if (a == null || b == null) continue;
+          const g = a - b - Math.abs(o) * 0.4;   // inside minus outside, slightly preferring the current position
+          if (g > bestG) { bestG = g; bestD = o; }
+        }
+        if (bestD != null) pts.push([P[0] + nrm[0] * bestD, P[1] + nrm[1] * bestD]);
+      }
+      if (pts.length < 8) return null;
+      const fit = ps => { let mx = 0, my = 0; ps.forEach(p => { mx += p[0]; my += p[1]; }); mx /= ps.length; my /= ps.length;
+        let sxx = 0, syy = 0, sxy = 0; ps.forEach(p => { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+        const an = 0.5 * Math.atan2(2 * sxy, sxx - syy); return { p: [mx, my], d: [Math.cos(an), Math.sin(an)] }; };
+      let L = fit(pts);
+      const dist = p => Math.abs((p[0] - L.p[0]) * L.d[1] - (p[1] - L.p[1]) * L.d[0]);
+      const keep = pts.filter(p => dist(p) < 1.5);
+      if (keep.length < 8) return null;
+      return fit(keep);
+    });
+    const diag = Math.hypot(q[0][0] - q[2][0], q[0][1] - q[2][1]);
+    const nq = q.map((c, k) => {
+      const L1 = sides[(k + 3) % 4], L2 = sides[k];
+      if (!L1 || !L2) return c;
+      const den = L1.d[0] * L2.d[1] - L1.d[1] * L2.d[0];
+      if (Math.abs(den) < 1e-6) return c;
+      const t = ((L2.p[0] - L1.p[0]) * L2.d[1] - (L2.p[1] - L1.p[1]) * L2.d[0]) / den;
+      const x = [L1.p[0] + t * L1.d[0], L1.p[1] + t * L1.d[1]];
+      return Math.hypot(x[0] - c[0], x[1] - c[1]) < diag * 0.15 ? x : c;
+    });
+    if (tvPolyArea(nq) <= 0) break;
+    q = tvOrderQuad(nq);
+  }
+  return q;
+}
+// Find the TV in a camera luminance image. Returns a quad in pixel coordinates or null.
+// Tries many brightness levels (in a lit room the screen only separates from a bright wall at high levels),
+// keeps shapes that are rectangles seen in perspective, and prefers a bright picture inside a darker frame (the bezel).
 function tvFindScreen(img, W, H) {
   const N = W * H, hist = new Float64Array(256);
   for (let i = 0; i < N; i++) hist[img[i]]++;
+  const pct = q => { let acc = 0; for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= q * N) return t; } return 255; };
   let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
-  let sB = 0, wB = 0, best = 0, thr = 128;
+  let sB = 0, wB = 0, best = 0, otsu = 128;
   for (let t = 0; t < 256; t++) {
     wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break;
     sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
-    if (v > best) { best = v; thr = t; }
+    if (v > best) { best = v; otsu = t; }
   }
-  thr = Math.max(thr, 40);
-  let mask = new Uint8Array(N);
-  for (let i = 0; i < N; i++) mask[i] = img[i] > thr ? 1 : 0;
-  // close 1-px gaps (dark spots in the picture)
-  const morph = (src, grow) => {
-    const out = new Uint8Array(N);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let v = grow ? 0 : 1;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx, yy = y + dy, s = xx < 0 || yy < 0 || xx >= W || yy >= H ? 0 : src[yy * W + xx];
-        if (grow ? s : !s) { v = grow ? 1 : 0; }
-      }
-      out[y * W + x] = v;
+  const thrs = [];
+  for (const t of [otsu, ...[0.45, 0.55, 0.65, 0.72, 0.78, 0.84, 0.89, 0.93, 0.96, 0.98].map(pct)]) {
+    const tt = clamp(t, 30, 250);
+    if (!thrs.some(x => Math.abs(x - tt) < 5)) thrs.push(tt);
+  }
+  const mean = (u0, u1, v0, v1, Hm) => {   // average brightness of a band in screen coordinates
+    let s = 0, n = 0;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 24; i++) {
+      const [x, y] = Hm.fwd(u0 + (u1 - u0) * (i + 0.5) / 24, v0 + (v1 - v0) * (j + 0.5) / 4);
+      const xi = Math.floor(x), yi = Math.floor(y);
+      if (xi >= 0 && yi >= 0 && xi < W && yi < H) { s += img[yi * W + xi]; n++; }
     }
-    return out;
+    return n ? s / n : null;
   };
-  mask = morph(morph(mask, true), false);
-  const lab = new Int32Array(N), stack = new Int32Array(N);
-  let n = 0, bestQ = null, bestScore = 0;
-  for (let i0 = 0; i0 < N; i0++) {
-    if (!mask[i0] || lab[i0]) continue;
-    n++; let sp = 0, area = 0; stack[sp++] = i0; lab[i0] = n;
-    const rowL = new Int32Array(H).fill(W), rowR = new Int32Array(H).fill(-1);
-    let edge = 0;
-    while (sp) {
-      const i = stack[--sp], x = i % W, y = (i / W) | 0; area++;
-      if (x < rowL[y]) rowL[y] = x; if (x > rowR[y]) rowR[y] = x;
-      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++;
-      if (x > 0 && mask[i - 1] && !lab[i - 1]) { lab[i - 1] = n; stack[sp++] = i - 1; }
-      if (x < W - 1 && mask[i + 1] && !lab[i + 1]) { lab[i + 1] = n; stack[sp++] = i + 1; }
-      if (y > 0 && mask[i - W] && !lab[i - W]) { lab[i - W] = n; stack[sp++] = i - W; }
-      if (y < H - 1 && mask[i + W] && !lab[i + W]) { lab[i + W] = n; stack[sp++] = i + W; }
+  const ang = (a, b, c) => { const v1 = [a[0] - b[0], a[1] - b[1]], v2 = [c[0] - b[0], c[1] - b[1]]; return Math.acos(clamp((v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) + 1e-9), -1, 1)) * 180 / Math.PI; };
+  let bestQ = null, bestScore = 0;
+  const lab = new Int32Array(N), stack = new Int32Array(N), mask = new Uint8Array(N), tmp = new Uint8Array(N);
+  for (const thr of thrs) {
+    for (let i = 0; i < N; i++) mask[i] = img[i] > thr ? 1 : 0;
+    // close 1-px gaps: dilate into tmp, erode back into mask
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v = 0; for (let dy = -1; dy <= 1 && !v; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && mask[yy * W + xx]) { v = 1; break; } }
+      tmp[y * W + x] = v;
     }
-    if (area < N * 0.004) continue;
-    const pts = [];
-    for (let y = 0; y < H; y++) if (rowR[y] >= 0) pts.push([rowL[y], y], [rowL[y], y + 1], [rowR[y] + 1, y], [rowR[y] + 1, y + 1]);
-    const q = tvHullToQuad(tvHull(pts));
-    if (!q) continue;
-    const qa = tvPolyArea(q);
-    if (qa <= 0) continue;
-    const fill = area / qa;
-    const sides = q.map((p, k) => Math.hypot(q[(k + 1) % 4][0] - p[0], q[(k + 1) % 4][1] - p[1]));
-    if (fill < 0.8 || fill > 1.15 || Math.min(...sides) < 6) continue;
-    const score = area * fill * fill * (edge > 0.25 * Math.sqrt(area) ? 0.5 : 1);  // a TV cut off by the frame edge is less likely
-    if (score > bestScore) { bestScore = score; bestQ = q; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v = 1; for (let dy = -1; dy <= 1 && v; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && !tmp[yy * W + xx]) { v = 0; break; } }
+      mask[y * W + x] = v;
+    }
+    lab.fill(0); let n = 0;
+    for (let i0 = 0; i0 < N; i0++) {
+      if (!mask[i0] || lab[i0]) continue;
+      n++; let sp = 0, area = 0, edge = 0; stack[sp++] = i0; lab[i0] = n;
+      const rowL = new Int32Array(H).fill(W), rowR = new Int32Array(H).fill(-1);
+      while (sp) {
+        const i = stack[--sp], x = i % W, y = (i / W) | 0; area++;
+        if (x < rowL[y]) rowL[y] = x; if (x > rowR[y]) rowR[y] = x;
+        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++;
+        if (x > 0 && mask[i - 1] && !lab[i - 1]) { lab[i - 1] = n; stack[sp++] = i - 1; }
+        if (x < W - 1 && mask[i + 1] && !lab[i + 1]) { lab[i + 1] = n; stack[sp++] = i + 1; }
+        if (y > 0 && mask[i - W] && !lab[i - W]) { lab[i - W] = n; stack[sp++] = i - W; }
+        if (y < H - 1 && mask[i + W] && !lab[i + W]) { lab[i + W] = n; stack[sp++] = i + W; }
+      }
+      if (area < N * 0.012 || edge > 3) continue;            // too small, or cut off by the edge of the picture
+      const pts = []; let span = 0;
+      for (let y = 0; y < H; y++) if (rowR[y] >= 0) { span += rowR[y] - rowL[y] + 1; pts.push([rowL[y], y], [rowL[y], y + 1], [rowR[y] + 1, y], [rowR[y] + 1, y + 1]); }
+      const q = tvHullToQuad(tvHull(pts));
+      if (!q) continue;
+      const qa = tvPolyArea(q); if (qa <= 0) continue;
+      const fill = span / qa;                                 // dark parts of the picture don't count against it
+      if (fill < 0.85 || fill > 1.12) continue;
+      const angs = q.map((p, k) => ang(q[(k + 3) % 4], p, q[(k + 1) % 4]));
+      if (Math.min(...angs) < 55 || Math.max(...angs) > 125) continue;
+      const side = q.map((p, k) => Math.hypot(q[(k + 1) % 4][0] - p[0], q[(k + 1) % 4][1] - p[1]));
+      const wAvg = (side[0] + side[2]) / 2, hAvg = (side[1] + side[3]) / 2;
+      if (wAvg / hAvg < 1 || wAvg / hAvg > 3.5 || Math.max(side[0], side[2]) / Math.min(side[0], side[2]) > 2.2 || Math.max(side[1], side[3]) / Math.min(side[1], side[3]) > 2.2) continue;
+      // bright inside vs. the frame just outside (bezel / wall)
+      const Hm = tvHomography(q);
+      const inside = [mean(0.04, 0.96, 0.04, 0.14, Hm), mean(0.04, 0.96, 0.86, 0.96, Hm), mean(0.04, 0.12, 0.04, 0.96, Hm), mean(0.88, 0.96, 0.04, 0.96, Hm)];
+      const outside = [mean(0, 1, -0.07, -0.02, Hm), mean(0, 1, 1.02, 1.07, Hm), mean(-0.05, -0.015, 0, 1, Hm), mean(1.015, 1.05, 0, 1, Hm)];
+      let con = 0, cn = 0;
+      inside.forEach((a, k) => { const b = outside[k]; if (a != null && b != null) { con += clamp((a - b) / (a + 8), -1, 1); cn++; } });
+      con = cn ? con / cn : 0;
+      if (con < 0.08) continue;
+      const score = area * fill * Math.pow(con, 1.5);
+      if (score > bestScore) { bestScore = score; bestQ = q; }
+    }
   }
-  return bestQ;
+  return bestQ ? tvSnapQuad(img, W, H, bestQ) : null;
 }
 // Which side of the TV a light sits on, from its glow centre in screen coordinates (u,v; 0..1 = on the screen)
 // Lights behind or around the TV (Play bars, lamps beside it) go by where they are across the TV;
@@ -1416,7 +1488,7 @@ const EFFECTS = [
       document.addEventListener("visibilitychange", onVis);
       let night = null;
       const cv = c.viz; if (cv) cv.style.aspectRatio = `${SW}/${SH}`;
-      const S = { wbTick: 0, wbLive: false, wbLocked: false, gain: [1, 1, 1], inside: null, quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
+      const S = { offAt: 0, wbTick: 0, wbLive: false, wbLocked: false, gain: [1, 1, 1], inside: null, quad: null, H: null, manual: false, redetect: false, zones: {}, sample: {}, seen: null, phase: "" };
       const zs = {}; ZONES.forEach(z => zs[z] = { hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false });
       const saved = store.get("tvZones", {});
       ts.forEach(id => S.zones[id] = saved[id] || null);
@@ -1523,16 +1595,19 @@ const EFFECTS = [
       /* --- 1. find the TV --- */
       const detect = async () => {
         S.phase = "searching for the TV"; S.manual = false;
-        ts.forEach(id => c.set(id, { on: false, transitiontime: 2 }));   // their glow must not look like a screen
+        if (!S.offAt) { ts.forEach(id => c.set(id, { on: false, transitiontime: 2 })); S.offAt = performance.now(); }   // their glow must not look like a screen
+        // give the camera time to adjust its brightness to the darker room before looking
+        while (performance.now() - S.offAt < 1800) { checkCam(); lastFrame = grab(); drawViz(); c.status("Waiting for the camera to adjust to the light…"); await c.sleep(80); }
         for (let attempt = 1; ; attempt++) {
           c.status(attempt === 1 ? "Looking for the TV… keep something bright on the screen for a few seconds (the TV home screen is perfect)." : `Still looking (try ${attempt})… make the picture bright for a moment and check that the whole TV is in view.`);
-          const mx = new Uint8Array(NPX), t0 = performance.now(); let frames = 0;
-          while (performance.now() - t0 < 2500 || frames < 12) {
+          const acc = new Float32Array(NPX), t0 = performance.now(); let frames = 0;
+          while (performance.now() - t0 < 1500 || frames < 8) {
             checkCam(); const y = lumOf(lastFrame = grab());
-            for (let i = 0; i < NPX; i++) if (y[i] > mx[i]) mx[i] = y[i];
+            for (let i = 0; i < NPX; i++) acc[i] += y[i];
             frames++; drawViz(); await c.sleep(60);
           }
-          const q = tvFindScreen(mx, SW, SH);
+          const avgImg = new Uint8Array(NPX); for (let i = 0; i < NPX; i++) avgImg[i] = Math.round(acc[i] / frames);
+          const q = tvFindScreen(avgImg, SW, SH);
           if (q) { setQuad(q, false); return true; }
           if (attempt >= 3) {
             const last = store.get("tvQuad", null);
@@ -1546,6 +1621,7 @@ const EFFECTS = [
       /* --- 0. time to put the phone in place --- */
       if (c.params.delay > 0) {
         S.placing = true; S.phase = "put the phone in place";
+        ts.forEach(id => c.set(id, { on: false, transitiontime: 4 })); S.offAt = performance.now();   // the camera adjusts to the dark room while you aim
         const tEnd = performance.now() + c.params.delay * 1000;
         while (S.placing && performance.now() < tEnd) {
           checkCam(); lastFrame = grab(); drawViz();
