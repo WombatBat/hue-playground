@@ -110,6 +110,19 @@ h2:first-child{margin-top:4px}
 .mlog{max-height:220px;overflow:auto;font-size:13.5px}.mlog div{padding:4px 0;border-bottom:1px solid var(--line)}
 .fxviz{width:100%;height:90px;display:block;background:#0b0c10;border:1px solid var(--line);border-radius:10px}
 .fxviz.tall{height:auto;aspect-ratio:16/9;max-width:720px}
+.fxextra{border-top:1px solid var(--line);padding-top:8px}
+.fxextra summary{cursor:pointer;font-weight:600;font-size:14px}
+.fxextra-body{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.tvs-list{display:flex;flex-direction:column;gap:4px;max-width:560px}
+.tvs-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px}
+.tvs-row.editing{border-color:var(--accent);background:rgba(124,204,255,.06)}
+.tvs-name{flex:1}
+.tvs-area{font-size:12px;color:var(--muted)}
+.tvs-title{font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tvs-grid{display:grid;grid-template-columns:repeat(16,1fr);aspect-ratio:16/9;max-width:560px;border:7px solid #050505;border-radius:6px;background:#15171d;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.tvs-grid div{border:1px solid rgba(255,255,255,.05)}
+.tvs-presets{flex-wrap:wrap;gap:6px}
+.tvs-presets button.on{border-color:var(--accent);color:var(--accent)}
 @media (min-width:900px){.fx.wide .ctrl{max-width:560px}}
 .room3d-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px}
 @media (max-width:1000px){.room3d-wrap{grid-template-columns:1fr}}
@@ -527,8 +540,9 @@ pre.log{background:#0b0c10;border:1px solid var(--line);border-radius:10px;paddi
 <script>
 "use strict";
 /* ---------- version & changelog (newest first; bump APP_VERSION with every update) ---------- */
-const APP_VERSION = "4.1";
+const APP_VERSION = "4.2";
 const CHANGELOG = [
+  { v: "4.2", date: "21 Dec 2026", items: ["TV sync (camera): new \"Lights & areas\" section on the card, to set everything up by hand instead of relying on the automatic detection.", "Tick which lights TV sync uses (independent of the Lights tab).", "Pick a light and paint its part of the picture on a small screen grid: tap or drag to paint, start on a painted cell to erase. Or use a preset: Whole, Left, Right, Top, Bottom or one of the corners, or go back to the measured area. \"Blink it\" shows you which lamp you're editing.", "Area changes apply immediately, even while the sync is running. Lights you gave an area by hand are not measured by the camera."] },
   { v: "4.1", date: "21 Dec 2026", items: ["TV sync (camera): every light now gets its own part of the picture instead of one of four edges. When measuring, each light is switched on alone, the app sees where its glow lands around the TV and gives it the nearest part of the screen (closer and stronger glow counts more). A Play bar behind the lower left of the TV gets the lower-left part of the picture, a lamp that lights up the whole wall gets a wide area, and a light the camera can't see follows the whole picture.", "The preview shows each light's area in turn, tinted in its current colour, plus a numbered dot per light. Tap a light's name to switch between its measured area and Left / Right / Top / Bottom / Whole.", "Scene cuts are much faster: when the whole picture changes at once, the lights jump straight to the new colours without smoothing, the affected lights are sent first and fade in only 0.1 s. Big sudden changes in one light's area are handled the same way. The status line counts the cuts it noticed.", "Your lights are measured once more the next time you start (each blinks once), because the old Left/Right settings don't carry over."] },
   { v: "4.0", date: "21 Dec 2026", items: ["TV sync (camera): much better at finding the TV. It used to look for one bright patch, so in a lit room it could merge the TV with a bright wall or pick something like a highlight on a blanket instead.", "Now it tries many brightness levels, only accepts shapes that look like a rectangle seen at an angle, prefers a bright picture inside a darker frame (the TV's bezel), ignores things cut off by the edge of the camera picture, and finally snaps each side of the outline onto the edge of the picture.", "Your lights switch off when the countdown starts, so the camera has already adjusted to the darker room when it looks for the TV."] },
   { v: "3.9", date: "21 Dec 2026", items: ["TV sync (camera): the colour correction now keeps working the whole time. iOS keeps changing the camera's white balance (for example when your lights change colour) and doesn't let a web page control it, so the app now re-measures the tint whenever something nearly white is on the TV and gently follows it.", "New readout at the bottom of the preview: the current correction per colour (R/G/B), \"live\" while it's measuring, and whether the camera could be locked.", "Tip: if the TV looks washed out in the preview, untick \"Use the ultra-wide camera\". With the normal camera the TV fills more of the picture, so the camera exposes for the screen instead of the dark room."] },
@@ -968,7 +982,7 @@ function renderScenes() {
   $$("[data-scene]", el).forEach(b => b.addEventListener("click", () => activateScene(b.dataset.scene)));
 }
 
-function renderAll() { renderRoomPicks(); renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); renderAlertLights(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
+function renderAll() { renderTvSetup(); renderRoomPicks(); renderLights(); renderRooms(); renderScenes(); renderAlertTargets(); renderAlertLights(); if ($("#tab-room3d").classList.contains("active")) show3d(); }
 
 /* ---------- run engine (effects + scripts share it) ---------- */
 class Stopped extends Error {}
@@ -1249,6 +1263,116 @@ function tvZoneOf(u, v) {
   return u < 0.4 ? "left" : u > 0.6 ? "right" : "whole";
 }
 
+/* ---------- TV sync (camera): light areas, shared by the effect and the "Lights & areas" editor ---------- */
+// The screen is split into a 16×9 grid; each light has a weight per cell = its own part of the picture.
+const TV_GX = 16, TV_GY = 9, TV_NC = TV_GX * TV_GY;
+const TV_ZNAME = { whole: "Whole", left: "Left", right: "Right", top: "Top", bottom: "Bottom", tl: "Top-left", tr: "Top-right", bl: "Bottom-left", br: "Bottom-right" };
+let tvAreasVer = 0;   // bumped on every edit, so a running sync picks it up
+function tvCellUV(k) { return [((k % TV_GX) + 0.5) / TV_GX, (((k / TV_GX) | 0) + 0.5) / TV_GY]; }
+function tvPresetCells(mode) {
+  const out = [];
+  for (let k = 0; k < TV_NC; k++) {
+    const [u, v] = tvCellUV(k);
+    const on = mode === "left" ? u < 0.25 : mode === "right" ? u > 0.75 : mode === "top" ? v < 0.3 : mode === "bottom" ? v > 0.7
+      : mode === "tl" ? u < 0.35 && v < 0.45 : mode === "tr" ? u > 0.65 && v < 0.45 : mode === "bl" ? u < 0.35 && v > 0.55 : mode === "br" ? u > 0.65 && v > 0.55 : true;
+    if (on) out.push(k);
+  }
+  return out;
+}
+function tvCellsW(cells) { const w = new Float32Array(TV_NC); (cells?.length ? cells : tvPresetCells("whole")).forEach(k => w[k] = 1); const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s); }
+function tvWeights(cfg) {
+  const m = cfg?.mode;
+  if (m === "custom") return tvCellsW(cfg.cells);
+  if (m && m !== "auto") return tvCellsW(tvPresetCells(m));
+  if (cfg?.mw) return Float32Array.from(cfg.mw);
+  return tvCellsW(null);
+}
+function tvDescribeW(w) {
+  let su = 0, sv = 0, s = 0; for (let k = 0; k < TV_NC; k++) { const [u, v] = tvCellUV(k); su += u * w[k]; sv += v * w[k]; s += w[k]; }
+  const cu = su / s, cv = sv / s; let vr = 0; for (let k = 0; k < TV_NC; k++) { const [u, v] = tvCellUV(k); vr += w[k] * ((u - cu) ** 2 + (v - cv) ** 2); }
+  const h = cu < 0.36 ? "left" : cu > 0.64 ? "right" : "", vv = cv < 0.36 ? "top" : cv > 0.64 ? "bottom" : "";
+  let t = vv && h ? `${vv}-${h}` : vv || h || "middle"; if (Math.sqrt(vr / s) > 0.32) t = "wide, " + t;
+  return { text: t, cu, cv };
+}
+function tvLabel(cfg) {
+  const m = cfg?.mode;
+  if (m === "custom") return "Custom · " + tvDescribeW(tvWeights(cfg)).text;
+  if (m && m !== "auto") return TV_ZNAME[m];
+  if (cfg?.mw) return cfg.seen === false ? "Whole (camera can't see its light)" : "Measured · " + tvDescribeW(tvWeights(cfg)).text;
+  return "Whole (not measured yet)";
+}
+function tvSetArea(id, patch) {
+  const all = store.get("tvAreas", {}); all[id] = { ...(all[id] || {}), ...patch }; store.set("tvAreas", all); tvAreasVer++;
+}
+
+/* ---------- "Lights & areas" editor on the TV sync card ---------- */
+const tvEdit = { id: null, open: store.get("tvSetupOpen", false) };
+function renderTvSetup() {
+  const det = $('.fx[data-name="TV sync (camera)"] .fxextra'); if (!det) return;
+  det.open = tvEdit.open;
+  const body = $(".fxextra-body", det);
+  const ids = Object.keys(data.lights).filter(id => hasBri(data.lights[id])).sort((a, b) => data.lights[a].name.localeCompare(data.lights[b].name));
+  if (!ids.length) { body.innerHTML = `<div class="muted" style="font-size:12px">Connect to the bridge to see your lights.</div>`; return; }
+  const chosen = new Set(store.get("tvLights", []).filter(id => data.lights[id])), areas = store.get("tvAreas", {});
+  if (!tvEdit.id || !data.lights[tvEdit.id]) tvEdit.id = [...chosen][0] || ids[0];
+  const id = tvEdit.id, cfg = areas[id] || {}, name = esc(data.lights[id].name);
+  const presets = [...(cfg.mw ? [["auto", "Measured"]] : []), ...(cfg.cells?.length ? [["custom", "My painting"]] : []), ...Object.entries(TV_ZNAME)];
+  const curMode = cfg.mode || (cfg.mw ? "auto" : "whole");
+  body.innerHTML = `
+    <div class="muted" style="font-size:12px">Tick the lights TV sync should use${chosen.size ? "" : " (none ticked: it uses the lights picked on the Lights tab)"}. Ticking takes effect on the next Start; areas change right away, even while it runs.</div>
+    <div class="tvs-list">${ids.map(i => `<div class="tvs-row${i === id ? " editing" : ""}" data-id="${i}"><input type="checkbox" data-use="${i}" ${chosen.has(i) ? "checked" : ""}><span class="tvs-name">${esc(data.lights[i].name)}</span><span class="tvs-area">${esc(tvLabel(areas[i]))}</span></div>`).join("")}</div>
+    <div class="tvs-title">Area of the picture for <b>${name}</b> <button class="small" data-blink>Blink it</button></div>
+    <div class="tvs-grid">${Array.from({ length: TV_NC }, (_, k) => `<div data-k="${k}"></div>`).join("")}</div>
+    <div class="row tvs-presets">${presets.map(([m, l]) => `<button class="small${m === curMode ? " on" : ""}" data-mode="${m}">${l}</button>`).join("")}</div>
+    <div class="muted" style="font-size:12px">Tap or drag on the screen to paint this light's area. Painting starts from an empty screen; on your own painting, start on a painted cell to erase. ${cfg.mw ? '"Measured" is what the camera saw when the light blinked.' : "Start TV sync to measure it with the camera (each light blinks once)."}</div>`;
+  paintTvGrid();
+}
+function paintTvGrid() {
+  const grid = $('.fx[data-name="TV sync (camera)"] .tvs-grid'); if (!grid) return;
+  const cfg = store.get("tvAreas", {})[tvEdit.id] || {}, w = tvWeights(cfg); let mx = 0; w.forEach(x => { if (x > mx) mx = x; });
+  [...grid.children].forEach((el, k) => { const a = w[k] / (mx || 1); el.style.background = a > 0.02 ? `rgba(124,204,255,${(0.15 + 0.8 * a).toFixed(2)})` : ""; });
+}
+function initTvSetup() {
+  const card = $('.fx[data-name="TV sync (camera)"]'); if (!card) return;
+  const det = $(".fxextra", card);
+  det.addEventListener("toggle", () => { tvEdit.open = det.open; store.set("tvSetupOpen", det.open); });
+  const body = $(".fxextra-body", card);
+  body.addEventListener("change", e => {
+    const id = e.target.dataset?.use; if (!id) return;
+    const set = new Set(store.get("tvLights", [])); e.target.checked ? set.add(id) : set.delete(id); store.set("tvLights", [...set]);
+    tvEdit.id = id; renderTvSetup();
+  });
+  body.addEventListener("click", e => {
+    const t = e.target;
+    if (t.dataset?.use) return;
+    if (t.dataset?.blink != null) return setLight(tvEdit.id, { alert: "select" });
+    if (t.dataset?.mode) { tvSetArea(tvEdit.id, { mode: t.dataset.mode }); return renderTvSetup(); }
+    const row = t.closest(".tvs-row"); if (row) { tvEdit.id = row.dataset.id; renderTvSetup(); }
+  });
+  // painting on the screen grid
+  let paint = null;
+  const cellAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); return el?.parentElement?.classList.contains("tvs-grid") ? +el.dataset.k : null; };
+  const apply = k => {
+    if (k == null || paint.cells.has(k) === paint.add) return;
+    paint.add ? paint.cells.add(k) : paint.cells.delete(k);
+    tvSetArea(tvEdit.id, { mode: "custom", cells: [...paint.cells] }); paintTvGrid();
+  };
+  body.addEventListener("pointerdown", e => {
+    if (!e.target.parentElement?.classList.contains("tvs-grid")) return;
+    e.preventDefault();
+    const cfg = store.get("tvAreas", {})[tvEdit.id] || {};
+    // a new painting starts from an empty screen; an existing painting can be added to or erased
+    const cells = new Set(cfg.mode === "custom" ? cfg.cells || [] : []);
+    const k = +e.target.dataset.k;
+    paint = { cells, add: !cells.has(k) };
+    e.target.parentElement.setPointerCapture?.(e.pointerId);
+    apply(k);
+  });
+  body.addEventListener("pointermove", e => { if (paint) apply(cellAt(e)); });
+  const end = () => { if (paint) { paint = null; renderTvSetup(); } };
+  body.addEventListener("pointerup", end); body.addEventListener("pointercancel", end);
+}
+
 /* ---------- Effects ---------- */
 const speed = () => Math.pow(2, +$("#speed").value);
 $("#speed").addEventListener("input", () => { $("#speedLabel").textContent = (+speed().toFixed(2)) + "×"; });
@@ -1421,8 +1545,8 @@ const EFFECTS = [
       offAll(3000);
       night.done();
     } },
-  { name: "TV sync (camera)", wide: true, viz: true, vizTall: true,
-    desc: "Press Start, then you get a few seconds (Start delay) to put the phone in place, with a live preview to aim it; tap the preview to start sooner. Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect, ideally with some white on it like a menu or browser bar, so the camera's colours can be corrected) and measures which part of the picture each light belongs to: each light blinks once the first time, the app sees where its glow lands around the TV and gives it the nearest part of the screen. The preview shows each light's area in turn. Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name to switch between its measured area and Left / Right / Top / Bottom / Whole. Uses the lights picked on the Lights tab. Keep this page open and the phone plugged in.",
+  { name: "TV sync (camera)", wide: true, viz: true, vizTall: true, extra: "Lights & areas (choose and paint by hand)",
+    desc: "Press Start, then you get a few seconds (Start delay) to put the phone in place, with a live preview to aim it; tap the preview to start sooner. Point your phone's camera at the TV and the lights take on the colours at the edges of the picture. Works with everything on the TV, including Netflix and other copy-protected apps, because the camera just looks at the screen. The phone can stand to the side at an angle: the app finds the TV by itself (keep something bright on screen for a few seconds when you start, the TV home screen is perfect, ideally with some white on it like a menu or browser bar, so the camera's colours can be corrected) and measures which part of the picture each light belongs to: each light blinks once the first time, the app sees where its glow lands around the TV and gives it the nearest part of the screen. The preview shows each light's area in turn. Wrong spot? Drag the corners in the preview; double-tap it to search again. Tap a light's name to switch between its measured area and Left / Right / Top / Bottom / Whole. Under “Lights & areas” you can choose the lights and paint each one's area yourself. Keep this page open and the phone plugged in.",
     params: [
       { key: "delay", label: "Start delay", type: "range", min: 0, max: 30, step: 1, value: 8, unit: " s" },
       { key: "resp", label: "Responsiveness", type: "range", min: 0, max: 100, step: 5, value: 60, unit: "%" },
@@ -1439,24 +1563,12 @@ const EFFECTS = [
     ],
     async run(c, ts) {
       const FX = EFFECTS.find(e => e.name === "TV sync (camera)");
+      const chosen = store.get("tvLights", []).filter(id => data.lights[id]);
+      if (chosen.length) ts = chosen;   // lights ticked under "Lights & areas"
       ts = ts.filter(id => data.lights[id]?.state?.reachable !== false && hasBri(data.lights[id]));
       if (!ts.length) throw new Error("None of the target lights are reachable");
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera here. Open the app over https (the GitHub Pages link).");
-      const MODES = ["auto", "left", "right", "top", "bottom", "whole"];
-      const ZNAME = { left: "Left", right: "Right", top: "Top", bottom: "Bottom", whole: "Whole" };
-      // the screen is split into a grid; every light gets a weight per cell (its own part of the picture)
-      const GX = 16, GY = 9, NC = GX * GY;
-      const cellUV = k => [((k % GX) + 0.5) / GX, (((k / GX) | 0) + 0.5) / GY];
-      const presetW = mode => { const w = new Float32Array(NC); for (let k = 0; k < NC; k++) { const [u, v] = cellUV(k);
-        w[k] = mode === "left" ? +(u < 0.25) : mode === "right" ? +(u > 0.75) : mode === "top" ? +(v < 0.3) : mode === "bottom" ? +(v > 0.7) : 1; }
-        const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s); };
-      const describeW = w => {
-        let su = 0, sv = 0, s = 0; for (let k = 0; k < NC; k++) { const [u, v] = cellUV(k); su += u * w[k]; sv += v * w[k]; s += w[k]; }
-        const cu = su / s, cv = sv / s; let vr = 0; for (let k = 0; k < NC; k++) { const [u, v] = cellUV(k); vr += w[k] * ((u - cu) ** 2 + (v - cv) ** 2); }
-        const h = cu < 0.36 ? "left" : cu > 0.64 ? "right" : "", vv = cv < 0.36 ? "top" : cv > 0.64 ? "bottom" : "";
-        let t = vv && h ? `${vv}-${h}` : vv || h || "middle"; if (Math.sqrt(vr / s) > 0.32) t = "wide, " + t;
-        return { text: t[0].toUpperCase() + t.slice(1), cu, cv };
-      };
+      const GX = TV_GX, GY = TV_GY, NC = TV_NC, cellUV = tvCellUV, describeW = tvDescribeW;
 
       /* --- camera --- */
       const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
@@ -1506,10 +1618,11 @@ const EFFECTS = [
       // per light: its saved setup (measured weights + chosen mode) and its live colour state
       const LS = {};
       const saved = store.get("tvAreas", {});
-      const weightsOf = id => { const e = LS[id].cfg; return e?.mode && e.mode !== "auto" ? presetW(e.mode) : e?.mw ? Float32Array.from(e.mw) : presetW("whole"); };
-      const labelOf = id => { const e = LS[id].cfg; if (e?.mode && e.mode !== "auto") return ZNAME[e.mode]; if (e?.mw) return e.seen === false ? "Whole (camera can't see its light)" : describeW(LS[id].w).text; return "Whole"; };
+      const weightsOf = id => tvWeights(LS[id].cfg);
+      const labelOf = id => tvLabel(LS[id].cfg);
+      let areasVer = tvAreasVer;
       ts.forEach(id => { LS[id] = { cfg: saved[id] || null, hist: [], sm: { r: 1, g: 1, b: 1, v: 0 }, have: false, cutPending: false }; LS[id].w = weightsOf(id); });
-      const saveCfg = id => store.set("tvAreas", { ...store.get("tvAreas", {}), [id]: LS[id].cfg });
+      const saveCfg = id => { tvSetArea(id, LS[id].cfg); areasVer = tvAreasVer; renderTvSetup(); };
       const ptr = { drag: -1, downAt: 0, lastTap: 0, moved: false, legend: [] };
       const toQuadPx = q => q.map(p => [p[0] * SW, p[1] * SH]);
       const setQuad = (qPx, manual) => {
@@ -1553,8 +1666,8 @@ const EFFECTS = [
         if (wasDrag && ptr.moved) return;
         const [x, y] = evPos(e), now = performance.now();
         const hit = ptr.legend.find(L => x >= L.x && x <= L.x + L.w && y >= L.y && y <= L.y + L.h);
-        if (hit) {  // tap a light's name: measured area → Left → Right → Top → Bottom → Whole → measured…
-          const L = LS[hit.id], cfg = L.cfg || {}, modes = cfg.mw ? MODES : MODES.slice(1);
+        if (hit) {  // tap a light's name: measured → own painting → Whole → Left → … → measured
+          const L = LS[hit.id], cfg = L.cfg || {}, modes = [...(cfg.mw ? ["auto"] : []), ...(cfg.cells?.length ? ["custom"] : []), ...Object.keys(TV_ZNAME)];
           const cur = cfg.mode || (cfg.mw ? "auto" : "whole"), nm = modes[(modes.indexOf(cur) + 1) % modes.length];
           L.cfg = { ...cfg, mode: nm }; L.w = weightsOf(hit.id); saveCfg(hit.id);
           S.focus = ts.indexOf(hit.id); S.focusAt = now + 4000;
@@ -1698,7 +1811,7 @@ const EFFECTS = [
       /* --- 2. which part of the picture belongs to each light? --- */
       // Each light is switched on alone; wherever its glow lands around the TV, that spot is matched to the nearest
       // part of the screen (closer and stronger glow counts more). The result is the light's own area of the picture.
-      const toFind = c.params.relocate ? ts : ts.filter(id => !LS[id].cfg?.mw && !(LS[id].cfg?.mode && LS[id].cfg.mode !== "auto"));
+      const toFind = c.params.relocate ? ts : ts.filter(id => !LS[id].cfg?.mw && !(LS[id].cfg?.mode && LS[id].cfg.mode !== "auto"));   // lights given an area by hand aren't measured
       if (toFind.length) {
         S.phase = "measuring the lights";
         const avg = async n => { const acc = new Float32Array(NPX); for (let k = 0; k < n; k++) { checkCam(); const y = lumOf(lastFrame = grab()); for (let i = 0; i < NPX; i++) acc[i] += y[i]; drawViz(); await c.sleep(50); } for (let i = 0; i < NPX; i++) acc[i] /= n; return acc; };
@@ -1733,7 +1846,7 @@ const EFFECTS = [
           const seen = total > NPX * 0.03;
           let ws = 0; for (let q = 0; q < NC; q++) { w[q] = seen ? w[q] : 1; ws += w[q]; }
           const mw = Array.from(w, x => Math.round(x / ws * 1e4) / 1e4);
-          LS[id].cfg = { mw, mode: "auto", seen }; LS[id].w = weightsOf(id); saveCfg(id);
+          LS[id].cfg = { ...(LS[id].cfg || {}), mw, mode: "auto", seen }; LS[id].w = weightsOf(id); saveCfg(id);
           S.focus = ts.indexOf(id); S.focusAt = performance.now() + 1500;
           await settle(500);
         }
@@ -1752,6 +1865,10 @@ const EFFECTS = [
         const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
         const p = c.params;
         if (S.redetect) { S.redetect = false; await detect(); await afterDetect(); S.phase = ""; continue; }
+        if (areasVer !== tvAreasVer) {   // areas edited under "Lights & areas" while running
+          areasVer = tvAreasVer; const all = store.get("tvAreas", {});
+          ts.forEach(id => { LS[id].cfg = all[id] || null; LS[id].w = weightsOf(id); });
+        }
         const d = lastFrame = grab();
         // keep correcting the camera's tint: whenever the TV shows something nearly white, nudge the correction so it looks neutral.
         // (iOS keeps re-adjusting the camera's white balance, e.g. when the lights change colour, and doesn't let a page control it.)
@@ -3411,7 +3528,7 @@ function renderEffects() {
   $("#fxGrid").innerHTML = EFFECTS.map(fx => `<div class="card fx${fx.wide ? " wide" : ""}" data-name="${esc(fx.name)}">
     <div class="fxname">${esc(fx.name)}</div><div class="desc">${esc(fx.desc)}</div>
     ${fx.viz ? `<canvas class="fxviz${fx.vizTall ? " tall" : ""}"></canvas>` : ""}${paramHtml(fx)}<div class="fxstatus"></div>
-    <div class="row"><button class="primary">Start</button>${fx.resettable ? `<button class="small" data-reset>Reset to defaults</button>` : ""}</div></div>`).join("");
+    <div class="row"><button class="primary">Start</button>${fx.resettable ? `<button class="small" data-reset>Reset to defaults</button>` : ""}</div>${fx.extra ? `<details class="fxextra"><summary>${esc(fx.extra)}</summary><div class="fxextra-body"></div></details>` : ""}</div>`).join("");
   $$("#fxGrid .fx").forEach((card, i) => $("[data-reset]", card)?.addEventListener("click", () => resetParams(EFFECTS[i])));
   $$("#fxGrid .fx").forEach((card, i) => bindParams(card, EFFECTS[i]));
   $$("#fxGrid .fx").forEach((card, i) => $("button", card).addEventListener("click", () => {
@@ -3949,6 +4066,7 @@ $$("#tabs button").forEach(b => b.addEventListener("click", () => {
 }));
 
 renderEffects();
+initTvSetup();
 initRoom3d();
 initMatch();
 initF1();
